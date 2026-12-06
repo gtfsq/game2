@@ -1,0 +1,19 @@
+{
+  "name": "字轨",
+  "short_name": "字轨",
+  "description": "手持汉字，用函数画轨迹、颜色改规则、地形做反应",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#efe9dc",
+  "theme_color": "#efe9dc",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
