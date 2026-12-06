@@ -250,11 +250,14 @@
     .chip2.se .c2{font-size:8px;line-height:1.3;}
   }
 
-  /* 竖屏时的小提醒条：不挡屏，画面已经自动转正了 */
+  /* 竖屏时的小提醒条：不挡屏，画面已经自动转正了。
+     只在第一次竖屏进战斗时闪 3.5 秒就自己收掉——以前是「只要竖着拿就一直挂着」，
+     录屏里顶上常驻一条黑条，看起来像外部软件的悬浮窗，其实是游戏自己的。 */
   #rotate{position:fixed;left:50%;top:8px;transform:translateX(-50%);
     display:none;align-items:center;gap:9px;z-index:60;pointer-events:none;
     background:rgba(27,26,23,.78);color:#f4f1e9;border-radius:14px;padding:5px 14px;}
-  #rotate.on{display:flex;}
+  #rotate.on{display:flex;animation:rzfade 3.5s ease-out forwards;}
+  @keyframes rzfade{0%,74%{opacity:1;}100%{opacity:0;}}
   #rotate .ph{width:16px;height:26px;border:1.5px solid #f4f1e9;border-radius:3px;
     position:relative;animation:tilt 2.6s ease-in-out infinite;}
   #rotate .ph::after{content:'';position:absolute;left:50%;bottom:2.5px;width:5px;height:1.5px;
@@ -266,16 +269,50 @@
   #rotate .rt{font-size:11px;letter-spacing:3px;}
   #rotate .rs{font-size:9px;letter-spacing:1px;opacity:.62;}
   #rotate .skip{font-size:11px;color:#a5a097;text-decoration:underline;margin-top:6px;}
+  /* 出错面板：脚本一抛异常就自己浮出来，把「点了没反应」变成「屏幕上写着为什么」。
+     真机排查最怕的就是静默失败——黑屏/死界面什么线索都不给。 */
+  #errBox{position:fixed;left:8px;right:8px;top:8px;z-index:9999;display:none;
+    background:#241f1b;color:#f4f1e9;border:1px solid #b23a2f;border-radius:8px;
+    padding:9px 11px;font:11px/1.55 ui-monospace,Menlo,Consolas,monospace;
+    white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto;}
+  #errBox.on{display:block;}
+  #errBox b{color:#e0a49a;font-weight:400;}
 </style>
 </head>
 <body>
+<div id="errBox"></div>
+<script>
+/* ===== 最早装上的错误兜底 =====
+   必须放在其它脚本之前：data.js / render.js 里任何一处启动期异常，
+   以前的结果是「界面还在、但点什么都没反应」——因为脚本已经死在那一行，
+   后面所有事件绑定都没执行。这个处理器的唯一职责，就是把那句话摆到屏幕上。 */
+window.__fatal=[];
+window.addEventListener('error',function(ev){
+  var m=(ev&&ev.message)||'未知错误';
+  var at=(ev&&ev.filename?ev.filename.split('/').pop():'')+':'+(ev&&ev.lineno||0);
+  window.__fatal.push(m+' @'+at);
+  var b=document.getElementById('errBox');
+  if(!b) return;
+  b.innerHTML='<b>脚本出错，游戏已停在这一行：</b>\n'+
+    window.__fatal.join('\n')+'\n\n'+
+    '机型 '+(navigator.userAgent||'').slice(0,90)+'\n'+
+    '视口 '+(window.innerWidth||0)+'x'+(window.innerHeight||0)+
+    '  DPR '+(window.devicePixelRatio||1);
+  b.classList.add('on');
+});
+window.addEventListener('unhandledrejection',function(ev){
+  window.__fatal.push('Promise: '+((ev&&ev.reason&&ev.reason.message)||ev.reason));
+  var b=document.getElementById('errBox');
+  if(b){ b.innerHTML='<b>异步出错：</b>\n'+window.__fatal.join('\n'); b.classList.add('on'); }
+});
+</script>
 <canvas id="game"></canvas>
 <button class="mini-btn hidden" id="battleMenuBtn">‹ 主 页</button>
 
 <div id="rotate">
   <div class="ph"></div>
-  <div class="rt">把 手 机 横 过 来</div>
-  <div class="rs">画面已自动转正</div>
+  <div class="rt">画 面 已 转 正</div>
+  <div class="rs">横过来手感更好</div>
 </div>
 
 <div id="menu" class="overlay">
@@ -764,7 +801,7 @@ const S={
   fury:0, furyOn:0, furyPop:0, bcombo:0, bcomboT:0,
   player:{x:0,y:0,r:20,face:{x:1,y:0}},
   enemies:[], attacks:[], walls:[], trails:[], rings:[], marks:[], shots:[], bolts:[],
-  gusts:[], arrays:[], telegraphs:[], shells:[], radRings:[],
+  gusts:[], arrays:[], telegraphs:[], shells:[], radRings:[], radTrails:[],
   lock:null, lockT:0,
   markTick:0, guardT:0, hasteT:0, hexTick:0,
   parts:[], floats:[], slashes:[], blots:[],
@@ -786,8 +823,8 @@ const S={
   sw:{x:0,y:0,r:27,hold:null,t:0,longFired:false,flash:0,sx:0,sy:0},
   /* 大招：单独一个键，朝当前朝向放。画屏幕不再触发任何东西 */
   ultBtn:{x:0,y:0,r:36,hold:null,pinged:false},
-  /* 技能键：短按招一，长按蓄满招二 */
-  skillBtn:{x:0,y:0,r:34,hold:null,t:0,longFired:false,flash:0},
+  /* 技能键：短按招一，长按蓄满招二。tier2 是「蓄满那一刻」的余辉计时 */
+  skillBtn:{x:0,y:0,r:34,hold:null,t:0,longFired:false,flash:0,tier2:0,tickT:0},
   skillSlot:1,          // 鬼用：当前技能组档位（换键切换）
   skillCharge:0,
   ultFx:null,
@@ -919,10 +956,17 @@ function drawInkPath(pts,width,alpha,hex,grad){
 }
 
 /* 一条轨迹按四段上色：起手＝「上」，沿路＝「左」，收尾＝「右」。
-   四个格子各管哪一段，画出来就看得见——不用去记数值。 */
+   四个格子各管哪一段，画出来就看得见——不用去记数值。
+   ===== 偏旁在轨迹上「显现」（本轮重做）=====
+   以前偏旁只体现在**颜色**上：这一段轨迹染成部首色。玩家看不出那是「火」还是「金」，
+   因为六个部首的旧配色全是灰墨，几乎一样。现在除了颜色，还会在这一段的中点
+   浮出偏旁的字形（带自己的颜色，底下垫一条飞白笔触），
+   于是「装了什么部首、它管哪一段」在出招的一瞬间就能读出来。 */
 function drawStrokeTinted(a,seg,alpha){
   const w=a.mirror?a.width*0.72:a.width;
   const n=seg.length;
+  // 四段切分在 data.js → RAD_ART.cuts，顺序＝起手/沿路/收尾/落点
+  const cuts=RAD_ART.cuts;
   if(a.mode==='boomerang'){
     // 剑气画多宽，判定就该有多宽：判定半宽是 width*0.6（见 hitAt 的 R），
     // drawSwordQiPath 的 width 参数是**全宽**、剖面峰值 1.0，
@@ -931,12 +975,11 @@ function drawStrokeTinted(a,seg,alpha){
     drawSwordQiPath(seg,w*1.2,alpha*(a.mirror?0.62:0.95),a.hex);
     return;
   }
-  // 色是底色：整条轨迹先被当前色染透，部首色只在上层叠三段。
+  // 色是底色：整条轨迹先被当前色染透，部首色只在上层叠四段。
   // 以前装了部首就把色盖没了，朱在画面里几乎消失——现在色始终在场。
   drawInkPath(seg,w*1.16,alpha*0.62,a.hex);
   if(n<6 || !a.slots) return;
-  const cuts=[[0,0.21,'top'],[0.20,0.76,'left'],[0.75,1,'right']];
-  for(let c=0;c<3;c++){
+  for(let c=0;c<cuts.length;c++){
     const rk=a.slots[cuts[c][2]];
     if(!rk) continue;
     const i0=Math.floor(cuts[c][0]*(n-1));
@@ -964,8 +1007,27 @@ function pointAt(a,s){
   }
   return pts[pts.length-1];
 }
-function partial(a,s){
-  const out=[], pts=a.pts, cum=a.cum;
+/* 把这一笔的路径抄一份留 0.34 秒，只用来让四个偏旁顺着它依次浮现。
+   和判定完全无关——判定该多宽还是多宽，这里纯粹是给眼睛看的。
+   以前偏旁只挂在 S.attacks 上（会飞出去的招式），
+   而「人·剑」的普攻是一刀扫过当场结算、鬼的雷风咒和兽的爪角牙也都是瞬时效果，
+   于是三职业里绝大多数招式在轨迹上根本看不到偏旁。 */
+function radTrailFrom(pts){
+  if(!pts||pts.length<2) return;
+  const sl=slotsOf();
+  if(!SLOT_ORDER.some(function(k){ return !!sl[k]; })) return;
+  const cum=cumLen(pts);
+  const total=cum[cum.length-1]||1;
+  // 同一笔可能从两个地方各调一次（fire 里一次、beastBasic 里一次），
+  // 起笔点和长度都一样就是同一笔，别叠两条
+  const last=S.radTrails[S.radTrails.length-1];
+  if(last && last.t<0.02 && Math.abs(last.total-total)<0.5 &&
+     Math.abs(last.pts[0].x-pts[0].x)<0.5 && Math.abs(last.pts[0].y-pts[0].y)<0.5) return;
+  S.radTrails.push({pts:pts.map(function(q){ return {x:q.x,y:q.y}; }),
+    cum:cum, total:total, life:RAD_ART.trailLife, t:0});
+}
+
+function partial(a,s){  const out=[], pts=a.pts, cum=a.cum;
   for(let i=0;i<pts.length;i++){
     if(cum[i]<=s) out.push(pts[i]);
     else{
@@ -1088,38 +1150,49 @@ function nodePts(kind,ux,uy){
 
 /* ===== 兽 · 现身 =====
    轨迹就是身体要走的路。一步能到的距离，式决定怎么走：
-   直冲穿过 / 绕行侧切 / 三段折跳 / 绕一圈回身。 */
+   直冲穿过 / 绕行侧切 / 三段折跳 / 绕一圈回身。
+   造形在「归一化坐标」里做（前进＝+x，侧移＝+y），最后统一缩放，
+   让路径总长恰好等于 R × BEAST_PATH.len[式]——换式只改路线形状，
+   不改走多远，手感才不会因为切了个式就突然失控。 */
 function bodyPts(kind,ux,uy,lvl){
   const p=S.player, px=-uy, py=ux;
   // 一步能走多远：沿用这个字自己的射程，兽才不会被短手憋死
   const r=REACH[S.zi.key]||REACH.sword;
   const R=Math.max(140,W*(lvl>=2?r.b:r.p));
-  const out=[];
-  const N=kind==='ring'?16:12;
+  const BP=BEAST_PATH;
+  const lat=BP.lat[kind]||0;
+  const N=kind==='ring'?20:14;
+  const raw=[];
   for(let i=0;i<=N;i++){
     const t=i/N;
-    let ax=0, ay=0;   // 沿朝向
-    let bx=0, by=0;   // 沿侧向
+    let ax=0, bx=0;
     if(kind==='line'){
-      ax=R*t;                        // 一条直线冲过去
+      ax=t;                                   // 一条直线冲过去
     }else if(kind==='arc'){
-      // 先压上再侧切：前半程就是一条直线（正面的敌人照样吃招），
-      // 过了半程才往侧面绕。以前一出发就往旁边拐，正面目标整条路都够不着。
-      if(t<0.5){ ax=R*(t*2)*0.62; }
-      else { ax=R*(0.62+(t-0.5)*2*0.30); bx=R*(t-0.5)*2*0.55; }
+      // 前半程是直线（正面的敌人照样吃招），后半程才往侧面切；
+      // 侧切是一条正弦鼓包：起止都在中轴上，不会「先拐出去再勾回来」，
+      // 所以人冲到的终点仍在正前方，只是路上多绕了一个弯。
+      ax=t<0.5 ? t*2*0.62 : 0.62+(t-0.5)*2*0.38;
+      bx=t<0.5 ? 0 : Math.sin((t-0.5)*Math.PI)*lat;
     }else if(kind==='wave'){
-      // 三段折跳：三个落点，中间是跳过去的直线段
-      const seg=Math.min(2,Math.floor(t*3)), f=t*3-seg;
-      const dir=(seg%2?-1:1);
-      ax=R*(0.34+seg*0.33);
-      bx=dir*R*0.30*(1-Math.abs(f-0.5)*2)*1.0;
+      // 三段折跳：前进始终匀速，侧向走三个正弦鼓包，左右交替。
+      // 以前前进量在段内是常数、只在段界跳变，等于「原地挪两下再瞬移」。
+      ax=t;
+      bx=Math.sin(t*Math.PI*3)*lat;
     }else{
-      const ang=t*Math.PI*2;         // 绕一圈回到原地
-      ax=R*Math.sin(ang)*0.80;
-      bx=R*(1-Math.cos(ang))*0.52;
+      // 绕一圈回身：单侧绕，终点回到原点（ax=0, bx=0）
+      const ang=t*Math.PI*2;
+      ax=Math.sin(ang)*0.86;
+      bx=(1-Math.cos(ang))*0.5*lat*2;
     }
-    out.push({x:p.x+ux*ax+px*bx, y:p.y+uy*ax+py*bx});
+    raw.push({x:ax, y:bx});
   }
+  // 归一化：先量出这条造形的总长，再整体缩放到 R×len
+  let rawLen=0;
+  for(let i=1;i<raw.length;i++) rawLen+=Math.hypot(raw[i].x-raw[i-1].x,raw[i].y-raw[i-1].y);
+  const want=R*(BP.len[kind]===undefined?1:BP.len[kind]);
+  const k=(rawLen>0.001?want/rawLen:1);
+  const out=raw.map(q=>({x:p.x+ux*q.x*k+px*q.y*k, y:p.y+uy*q.x*k+py*q.y*k}));
   return out.map(clampBody);
 }
 
@@ -1197,7 +1270,7 @@ function radPop(k,x,y){
   S.parts.push({x,y,ring:true,r:4,max:40,life:0.36,t:0,hex:R.hex});
   S.parts.push({x,y,ring:true,r:2,max:26,life:0.24,t:0,hex:R.hex});
   S.floats.push({x:x+rand(-6,6),y:y-12,vx:rand(-10,10),vy:-52,
-    txt:R.name,life:0.90,t:0,hex:R.hex,seal:true,radGlyph:true});
+    txt:R.name,life:RAD_ART.pop.life,t:0,hex:R.hex,seal:true,radGlyph:true});
 }
 /* 这一关掉出来的偏旁强度（教学/自由练习按 1.0） */
 function stageRadPower(){
@@ -1364,7 +1437,7 @@ function resetInput(){
   S.joy.active=false; S.joy.id=null; S.joy.kx=0; S.joy.ky=0;
   S.atkBtn.hold=null; S.atkBtn.charge=0; S.atkBtn.charging=false; S.atkBtn.holdFrom=null;
   S.sw.hold=null; S.sw.t=0; S.sw.longFired=false;
-  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false;
+  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0;
 }
 /* 第一步：选部首或选字 */
 function pickReward(k){
@@ -1927,9 +2000,11 @@ function fangLunge(pts,kind,lvl){
   const dist=Math.hypot(last.x-S.player.x,last.y-S.player.y);
   const dmg=KIND[kind].dmg*ziDmg()*se.dmgMul*furyDmg()*(big?1.70:1.18);
   sweepPts(pts,30,dmg,kind);
-  // 扑的路线就是轨迹本身：弧式就拐着扑，波式就三段折跳
+  // 扑的路线就是轨迹本身：弧式就拐着扑，波式就蛇形扑
   const cum=cumLen(pts), total=cum[cum.length-1]||1;
-  S.dash={route:pts,cum,total,s:0,speed:total/(big?0.24:0.20),t:big?0.24:0.20,dur:big?0.24:0.20};
+  const fd=BEAST_PATH[big?'durBig':'dur']||BEAST_PATH.dur;
+  const fdur=fd[kind]||0.20;
+  S.dash={route:pts,cum,total,s:0,speed:total/fdur,t:fdur,dur:fdur};
   // 扑的这半秒是「咬穿」，不是「挨打」：位移途中不吃伤害，扑完才有硬直
   S.invuln=Math.max(S.invuln,big?0.52:0.42);
   S.telegraphs.push({pts:pts.slice(),life:0.3,max:0.3,hex:se.hex});
@@ -1954,7 +2029,11 @@ function hornRam(pts,kind,lvl){
   if(kind!=='ring'){
     const f=S.player.face;
     const dash=big?150:112;
-    S.dash={vx:f.x, vy:f.y, t:0.18, dur:0.18, speed:dash/0.18};
+    // 以前这里塞的是 {vx,vy,speed}，而 update 里按 `vx*k*dt*6` 推进——
+    // vx 是**单位向量**，乘出来每帧只有零点几像素，整段位移约等于 0，
+    // 「先冲一小段」实际从没发生。现在统一走 dashAlong 那条已经验证过的路径积分。
+    dashAlong([{x:S.player.x,y:S.player.y},
+               {x:S.player.x+f.x*dash,y:S.player.y+f.y*dash}],0.18);
   }
   let hitAny=false;
   for(const e of S.enemies){
@@ -2055,10 +2134,17 @@ function stageTop(base){
 }
 function stageEnd(pts,base){
   const k=radAt('right'); if(!k) return;
+  if(!pts||!pts.length) return;
+  /* ===== 顺序有讲究：p 必须先取，再拿它画范围环 =====
+     以前写反了（radRangeRing 在 const p 之前），这是一个 TDZ 错误：
+     只要装了右槽偏旁、一出手就抛 "Cannot access 'p' before initialization"。
+     异常发生在 update() 中途，那支招式还没被 filter 掉，于是**每一帧都抛**——
+     画面永远停在「这一帧出错，已跳过」，手指点哪都没反应。
+     真机上「点击无响应」就是它，不是指针事件。 */
+  const p=pts[pts.length-1];
   flashSlot('right');
   radRangeRing(k,p.x,p.y,RAD_RANGE.right);
   const R=RADICALS[k], m=radMul(k);
-  const p=pts[pts.length-1];
   boom(p.x,p.y,BALANCE.slot.end.boomR,base*BALANCE.slot.end.boomMul*m,R.hex);
   // 六种部首在终点都有反应，以前只有石/木/彡三种，另外三种等于白装
   for(const e of S.enemies){
@@ -2080,10 +2166,12 @@ function stageEnd(pts,base){
 }
 function stageTail(pts,base){
   const k=radAt('bottom'); if(!k) return;
+  if(!pts||!pts.length) return;
+  // 同 stageEnd：p 必须在用之前取（这里原来也是 TDZ，装下槽偏旁一出手就整帧报错）
+  const p=pts[pts.length-1];
   flashSlot('bottom');
   radRangeRing(k,p.x,p.y,RAD_RANGE.bottom);
   const R=RADICALS[k], m=radMul(k);
-  const p=pts[pts.length-1];
   const life=BALANCE.slot.tail.life*(k==='huo'?BALANCE.slot.tail.fireLifeMul:1);
   S.trails.push({
     x:p.x, y:p.y, r:BALANCE.slot.tail.radius*(k==='huo'?BALANCE.slot.tail.fireRMul:(k==='shui'?BALANCE.slot.tail.waterRMul:1)),
@@ -2209,6 +2297,8 @@ function fire(shi,lvl,hard){
   const sweepDmg=16*ziDmg()*se.dmgMul*furyDmg()*pow;
 
   stageTop(sweepDmg*1.6);
+  // 轨迹残影：四个偏旁顺着这一笔依次浮现（纯表现，不参与判定）
+  radTrailFrom(pts);
 
   const mode=zi.mode;
   if(mode==='thunder')      strike(pts,shi,lvl,node);
@@ -2262,6 +2352,11 @@ function fire(shi,lvl,hard){
 
 function boom(x,y,radius,dmg,hex,silent){
   S.parts.push({x,y,ring:true,r:8,max:radius,life:0.40,t:0,hex:hex||INK});
+  /* 爆点再加一层「真的一摊墨」：导入的泼墨图从半径的四成撑到满圈，边撑边淡。
+     圈线给的是「范围」，这层给的是「墨真的炸开了」——两者叠起来才不像是画了个圈。
+     图没加载出来就静默跳过，圈线照旧。 */
+  S.parts.push({x,y,fx:'splat',r0:radius*0.42,r1:radius*1.55,a:0.72,
+    life:0.34,t:0,rot:rand(0,6.2832)});
   if(!silent){
     for(const e of S.enemies){
       if(e.dead) continue;
@@ -2516,16 +2611,48 @@ function damage(e,d,kind){
       }
       SFX.heal();
     }
-    // 咒：死的时候炸开，把咒传给最近的同伴
+    // 断笔：一断为二。子代小、快、血薄，但会立刻扑上来——
+    // 「杀一只变两只」是它唯一的存在意义，也是逼玩家换清群手段的那根刺。
+    if(e.split && e.type!=='que'){
+      const sp=e.split, tt=ETYPE[sp.type];
+      const childHp=Math.max(6,e.maxHp*sp.mul);
+      for(let i=0;i<sp.n;i++){
+        const ang=rand(0,6.2832), dd=e.r*0.85;
+        S.enemies.push({
+          id:eid++, type:sp.type, name:tt.name,
+          x:clamp(e.x+Math.cos(ang)*dd,EDGE+4,MW-EDGE-4),
+          y:clamp(e.y+Math.sin(ang)*dd,EDGE+4,MH-EDGE-4),
+          r:tt.r, hp:childHp, maxHp:childHp,
+          speed:(e.speed||90)*1.28, dmg:tt.dmg, wind:tt.wind, rec:tt.rec,
+          knock:tt.knock, heal:0, hurt:0, stun:0, dead:false, ph:rand(0,6.28),
+          state:'chase', timer:0, aim:0
+        });
+      }
+      S.parts.push({x:e.x,y:e.y,ring:true,r:10,max:72,life:0.34,t:0,hex:'#6b665f'});
+      S.floats.push({x:e.x,y:e.y-46,vx:0,vy:-40,txt:'断',life:0.8,t:0,seal:true});
+      noiseBurst(0.12,1500,420,0.05);
+    }
+    // 咒：死的时候炸开，把咒传给旁边还没中咒的同伴。
+    // 传几只、传多远都来自挂咒时写下的 spread/spreadR——
+    // 鬼的「传染」是一条真正的连锁反应，以前写死只传 1 只，永远传不开。
     if(e.curse){
       boom(e.x,e.y,72,e.curse.dmg*1.6,e.curse.hex);
-      let best=null,bd=1e9;
+      const want=Math.max(1,e.curse.spread||1);
+      const RR=e.curse.spreadR||220;
+      const cands=[];
       for(const o of S.enemies){
         if(o.dead||o===e||o.curse) continue;
         const d=Math.hypot(o.x-e.x,o.y-e.y);
-        if(d<bd){ bd=d; best=o; }
+        if(d<RR) cands.push({o,d});
       }
-      if(best && bd<220) best.curse={t:e.curse.t*0.8,dmg:e.curse.dmg,hex:e.curse.hex,spread:1};
+      cands.sort(function(a,b){ return a.d-b.d; });
+      for(let i=0;i<cands.length && i<want;i++){
+        const o=cands[i].o;
+        o.curse={t:e.curse.t*0.8,dmg:e.curse.dmg,hex:e.curse.hex,
+                 spread:Math.max(1,(e.curse.spread||1)-1), spreadR:RR};
+        o.hexAcc=0;
+        S.parts.push({x:o.x,y:o.y,ring:true,r:6,max:40,life:0.3,t:0,hex:e.curse.hex});
+      }
       tone(200,0.18,0.06,'sine');
     }
   }
@@ -2569,23 +2696,79 @@ function spawnWave(){
       x, y, r:t.r, hp:baseHp*t.hp, maxHp:baseHp*t.hp,
       speed:baseSp*t.spd*rand(0.9,1.1),
       dmg:t.dmg*(rs?rs.dmg:1), wind:t.wind, rec:t.rec, knock:t.knock, heal:t.heal||0,
+      // 「断笔」死了要裂开：分裂规则跟着敌人一起实例化。
+      // 少抄这一行，怪就只是普通的卒——数据里写了 split 也永远不生效。
+      split:t.split||null,
       hurt:0, stun:0, dead:false, ph:rand(0,6.28),
       state:'chase', timer:0, aim:0
     });
   }
   const hasYao=mix.indexOf('yao')>=0;
-  flashHint(hasYao?('第 '+localWave()+' 波　·　药 会跑，打死回血'):('第 '+localWave()+' 波'));
+  const hasDuan=mix.indexOf('duan')>=0;
+  /* 波的提示条：只提「这一波有新规矩」的那一种怪。
+     断笔是唯一「杀了会变多」的，不明说的话玩家会以为是自己没打死。 */
+  let hint='第 '+localWave()+' 波';
+  if(hasDuan) hint='第 '+localWave()+' 波　·　断 一断为二，杀之前先想好怎么收尾';
+  else if(hasYao) hint='第 '+localWave()+' 波　·　药 会跑，打死回血';
+  flashHint(hint);
   SFX.waveStart(S.wave);
 }
 
 /* ================= 输入 ================= */
+/* 屏幕坐标 → 画布逻辑坐标。
+   ===== 这一版重写的原因（真机点击无响应）=====
+   旧版竖屏分支直接 `{x:e.clientY, y:H-e.clientX}`，等于假设「画布左上角就在屏幕 (0,0)」。
+   这个假设只在浏览器工具栏完全收起、手势条不占位时成立。一加/荣耀这类 ROM 上，
+   地址栏收起后 visualViewport 会整体上移（offsetTop>0），而 e.clientX/clientY 是
+   相对**布局视口**的——两者差多少，所有点击就整体平移多少。
+   竖屏时 clientY 被当成 x 用，一个几十像素的纵向偏移就变成了横向偏移，
+   于是每个按钮都「差一点没点到」，手感上就是「点了没反应」。
+   现在一律走 getBoundingClientRect 反解：矩形给的是元素**真正**在屏幕上的位置和尺寸，
+   不管工具栏、刘海、手势条怎么变都不会错。顺带把缩放也一起算进去。 */
 function pos(e){
-  // 画面被转过 90° 时，屏幕坐标要逆着转回来：(sx,sy) → (sy, H-sx)
-  if(rotated) return {x:e.clientY, y:H-e.clientX};
   const r=cv.getBoundingClientRect();
-  return {x:e.clientX-r.left, y:e.clientY-r.top};
+  const rw=Math.max(1,r.width), rh=Math.max(1,r.height);
+  // 旋转 90° 后元素的外接矩形是 H×W，两个轴的换算比例不一样
+  const kx=rotated?W/rh:W/rw;
+  const ky=rotated?H/rw:H/rh;
+  const sx=(e.clientX-r.left)*kx;
+  const sy=(e.clientY-r.top)*ky;
+  return rotated?{x:sy,y:H-sx}:{x:sx,y:sy};
+}
+/* 诊断面板：?diag=1 打开。真机上点不动时，让玩家截这一张图就能定位问题。
+   只读状态、不改玩法，不开就是零开销。 */
+const DIAG=/[?&]diag=1/.test(location.search);
+const DIAG_S={downs:0,ups:0,moves:0,mapped:'',err:''};
+if(DIAG){
+  window.addEventListener('error',function(ev){
+    DIAG_S.err=(ev.message||'?')+' @'+(ev.lineno||0);
+  });
+}
+function drawDiag(){
+  if(!DIAG) return;
+  const vv=window.visualViewport;
+  const lines=[
+    'UA '+navigator.userAgent.slice(0,50),
+    '视口 '+(vv?Math.round(vv.width)+'x'+Math.round(vv.height):'-')+
+      ' 偏移 '+(vv?Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop):'-'),
+    '画布 '+W+'x'+H+' DPR '+DPR+' 转正 '+(rotated?'是':'否')+' 触屏 '+(TOUCH?'是':'否'),
+    '运行 '+(S.running?'是':'否')+' 模式 '+S.mode+' 波 '+S.wave,
+    'down'+DIAG_S.downs+' up'+DIAG_S.ups+' move'+DIAG_S.moves,
+    '映射 '+DIAG_S.mapped,
+    '错误 '+(DIAG_S.err||'无')
+  ];
+  ctx.save();
+  ctx.globalAlpha=0.88;
+  ctx.fillStyle='#141412';
+  ctx.fillRect(6,6,Math.min(W-12,430),10+lines.length*14);
+  ctx.globalAlpha=1;
+  ctx.fillStyle='#f4f1e9';
+  ctx.font='10px monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
+  for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],12,12+i*14);
+  ctx.restore();
 }
 cv.addEventListener('pointerdown',e=>{
+  if(DIAG){ DIAG_S.downs++; const q=pos(e); DIAG_S.mapped='('+Math.round(q.x)+','+Math.round(q.y)+')'; }
   if(!S.running) return;
   const p=pos(e);
   // 拾部首时，整个屏幕只接受"选一个"
@@ -2604,11 +2787,17 @@ cv.addEventListener('pointerdown',e=>{
     }
     return;
   }
-  cv.setPointerCapture(e.pointerId);
+  /* 捕获指针：手指滑出画布也能继续收 move/up。
+     ===== 必须包 try =====
+     部分 Android WebView（尤其带 X5/TBS 内核的壳）在 pointerId 已失效时会抛
+     NotFoundError / InvalidPointerId。这一行在所有按键判定**之前**，
+     一旦抛出去，整个 pointerdown 处理器就此中断——所有按钮同时失灵。
+     这正是「点哪里都没反应」最典型的成因，所以这里绝不能让它把整段逻辑带走。 */
+  try{ cv.setPointerCapture(e.pointerId); }catch(err){}
   // 技能键：按下记时间，短按松手放招一，蓄满放招二
   if(dist(p,{x:S.skillBtn.x,y:S.skillBtn.y})<S.skillBtn.r+14){
     if(S.skillBtn.hold!==null) return;
-    S.skillBtn.hold=e.pointerId; S.skillBtn.t=0; S.skillBtn.longFired=false;
+    S.skillBtn.hold=e.pointerId; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0; S.skillBtn.tier2=0;
     return;
   }
   // 大招键：按下就放，不用等松手
@@ -2644,6 +2833,7 @@ cv.addEventListener('pointerdown',e=>{
 },{passive:false});
 
 cv.addEventListener('pointermove',e=>{
+  if(DIAG) DIAG_S.moves++;
   if(!S.running) return;
   const p=pos(e);
   if(S.joy.id===e.pointerId){
@@ -2677,13 +2867,13 @@ function endPointer(e){
   if(S.ultBtn.hold===e.pointerId) S.ultBtn.hold=null;
   if(S.skillBtn.hold===e.pointerId){
     const long=S.skillBtn.longFired;
-    S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false;
+    S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0;
     if(!long && S.running && !S.reward.open) castSkill(1);
   }
   if(S.sw.hold===e.pointerId){
     const long=S.sw.longFired;
     S.sw.hold=null; S.sw.t=0; S.sw.longFired=false;
-  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false;
+  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0;
     if(!long && S.running && !S.reward.open) cycleShi();
   }
   if(S.joy.id===e.pointerId){ S.joy.id=null; S.joy.active=false; S.joy.kx=0; S.joy.ky=0; }
@@ -2698,6 +2888,64 @@ function endPointer(e){
 }
 cv.addEventListener('pointerup',endPointer,{passive:false});
 cv.addEventListener('pointercancel',endPointer,{passive:false});
+
+/* ===== 老 WebView 的兜底 =====
+   极少数套壳 WebView 不实现 PointerEvent（只有 touch/mouse）。
+   那种环境里上面三个监听器一个都不会触发，表现就是「整个游戏点不动」。
+   这里补一套 touch 合成：把 touchstart/move/end 包成 pointerdown 的形状喂给同一段逻辑，
+   只在真的没有 PointerEvent 时才启用，正常设备完全走不到。 */
+if(!window.PointerEvent){
+  const synth=function(t,id){
+    return {pointerId:id,clientX:t.clientX,clientY:t.clientY,pointerType:'touch',
+            preventDefault:function(){}};
+  };
+  const firstTouch=function(list){
+    const t=list[0]; if(!t) return null;
+    return {x:t.clientX,y:t.clientY,id:t.identifier};
+  };
+  cv.addEventListener('touchstart',function(ev){
+    const t=firstTouch(ev.changedTouches); if(!t) return;
+    ev.preventDefault();
+    cv.dispatchEvent(new CustomEvent('__pd',{detail:synth(t,t.id)}));
+  },{passive:false});
+}
+/* 上面这套只在无 PointerEvent 时用；把 __pd 接到真正的处理函数上。
+   （pointerdown 的处理体太长，不复制一份，改为在初始化时直接补一个委托。） */
+if(!window.PointerEvent){
+  cv.addEventListener('__pd',function(ev){
+    const e=ev.detail;
+    if(DIAG){ DIAG_S.downs++; const q=pos(e); DIAG_S.mapped='('+Math.round(q.x)+','+Math.round(q.y)+')'; }
+    if(!S.running) return;
+    const p=pos(e);
+    if(dist(p,{x:S.joy.bx,y:S.joy.by})<S.joy.r+34){
+      if(S.joy.id!==null) return;
+      S.joy.id=e.pointerId; S.joy.active=true; S.joy.kx=0; S.joy.ky=0; return;
+    }
+    if(dist(p,{x:S.atkBtn.x,y:S.atkBtn.y})<S.atkBtn.r+18){
+      if(S.atkBtn.hold!==null) return;
+      normalAttack();
+      S.atkBtn.hold=e.pointerId; S.atkBtn.charge=0; S.atkBtn.charging=false; S.atkBtn.pinged=false;
+      S.atkBtn.holdFrom={x:p.x,y:p.y};
+      return;
+    }
+    if(dist(p,{x:S.skillBtn.x,y:S.skillBtn.y})<S.skillBtn.r+14){
+      if(S.skillBtn.hold!==null) return;
+      S.skillBtn.hold=e.pointerId; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0; S.skillBtn.tier2=0;
+      return;
+    }
+    if(dist(p,{x:S.ultBtn.x,y:S.ultBtn.y})<S.ultBtn.r+16){
+      if(S.ultBtn.hold===null){ S.ultBtn.hold=e.pointerId; castUltNow(); }
+      return;
+    }
+    audio();
+  });
+  const endTouch=function(ev){
+    const t=ev.changedTouches&&ev.changedTouches[0];
+    endPointer({pointerId:t?t.identifier:-1});
+  };
+  cv.addEventListener('touchend',endTouch,{passive:false});
+  cv.addEventListener('touchcancel',endTouch,{passive:false});
+}
 
 /* 桌面调试：1/2/3 换武器，空格普攻，拾部首时 q/w/e 选 */
 window.addEventListener('keydown',e=>{
@@ -2932,34 +3180,24 @@ function fireMine(m){
         e.curse={t:6,dmg:m.dmg*0.5,hex:m.hex,spread:2};
     }
     S.parts.push({x:m.x,y:m.y,ring:true,r:8,max:m.r,life:0.4,t:0,hex:m.hex});
-  }else if(m.kind==='burst'){
-    // 鬼技能的范围爆炸：每点炸一圈，并按招式给各自特色
-    const act=m.act||'';
-    // 雷技能以前只炸不劈：伤害是有了，但天上什么都没落下来，
-    // 「雷」就退化成一圈圈红色爆炸。这里补一道真正的闪电——
-    // 伤害已经由下面的范围结算，所以这道雷只负责「劈」，silent 不掉血。
-    if(act.indexOf('strike')>=0){
-      S.bolts.push({x:m.x,y:m.y,t:0.02,r:m.r,hex:m.hex,fired:false,fade:0,silent:true});
-      SFX.thunderStrike();
+  }else if(m.kind==='chain'){
+    // 雷 · 连锁：一道真雷砸下来，再把它周围这一圈结算掉。
+    // 伤害已经在埋点时就按「第几跳」衰减好了（cfg.decay^i），这里只负责落地。
+    S.bolts.push({x:m.x,y:m.y,t:0.02,r:m.dmgR,hex:m.hex,fired:false,fade:0,silent:true});
+    // 从前一个落点拉一道横向电弧过来：没有这条线，「链」只是几道各劈各的雷
+    if(m.from){
+      S.bolts.push({arc:true,thin:true,x:m.from.x,y:m.from.y,x2:m.x,y2:m.y,
+        t:0.02,hex:m.hex,fired:false,fade:0,silent:true});
     }
     for(const e of S.enemies){
       if(e.dead) continue;
-      const d=Math.hypot(e.x-m.x,e.y-m.y);
-      if(d>m.r+e.r) continue;
-      damage(e,m.dmg*(1-0.35*clamp(d/m.r,0,1)),'skillBurst');
-      if(act.indexOf('strike')>=0) applyStun(e,0.18,true);       // 雷：钉一下
-      else if(act.indexOf('gust')>=0||act==='vortex'){
-        const dx=e.x-m.x, dy=e.y-m.y, dd=Math.hypot(dx,dy)||1;
-        // 直线式：顺着风往外推；环形式：绕着圈卷。
-        // 环形六点如果都往外推，敌人被第一点弹出去，剩下五点全落空。
-        if(m.swirl){ e.x+=-dy/dd*26*e.knock; e.y+=dx/dd*26*e.knock; }
-        else { e.x+=dx/dd*26*e.knock; e.y+=dy/dd*26*e.knock; }
-      }
-      else e.curse={t:3,dmg:m.dmg*0.25,hex:m.hex,spread:1};     // 咒：挂持续
+      if(Math.hypot(e.x-m.x,e.y-m.y)>m.dmgR+e.r) continue;
+      damage(e,m.dmg,'thunder');
+      if(m.stun) applyStun(e,m.stun,true);
     }
-    S.parts.push({x:m.x,y:m.y,ring:true,r:8,max:m.r,life:0.36,t:0,hex:m.hex});
-    S.shake=Math.max(S.shake,4);
-    noiseBurst(0.10,1100,220,0.05);
+    S.parts.push({x:m.x,y:m.y,ring:true,r:8,max:m.dmgR,life:0.32,t:0,hex:m.hex});
+    S.shake=Math.max(S.shake,m.idx?3:5);
+    SFX.thunderStrike();
   }
 }
 function updateMines(dt){
@@ -2972,9 +3210,12 @@ function updateMines(dt){
       // 才判定，于是「圈外那一点点」也掉血——探针里正好多出这么一格。
       m.tick-=dt;
       if(m.tick<=0){
-        m.tick=0.4;
+        // 每团风自己的间隔（m.tickMax）——鬼的风场是 0.30~0.36 秒一跳，
+        // 大招的风是 0.4 秒；以前这里写死 0.4，改配置根本不生效。
+        m.tick=m.tickMax||0.4;
+        const hit=m.tickDmg===undefined?m.dmg*0.5:m.tickDmg;
         for(const e of S.enemies)
-          if(!e.dead&&Math.hypot(e.x-m.x,e.y-m.y)<(m.dmgR||m.r*1.6)+e.r) damage(e,m.dmg*0.5,'wind');
+          if(!e.dead&&Math.hypot(e.x-m.x,e.y-m.y)<(m.dmgR||m.r*1.6)+e.r) damage(e,hit,'wind');
       }
       // 吸的范围（pullR）比掉血圈大一圈：只吸人不掉血，所以预告里不画。
       // 掉血那一圈必须带上敌人的体积 e.r——少了这 8px，
@@ -2984,7 +3225,8 @@ function updateMines(dt){
         if(e.dead) continue;
         const d=Math.hypot(e.x-m.x,e.y-m.y)||1;
         if(d>pullR+e.r) continue;
-        e.x+=(m.x-e.x)/d*44*dt; e.y+=(m.y-e.y)/d*44*dt;
+        const ps=m.pull||44;
+        e.x+=(m.x-e.x)/d*ps*dt; e.y+=(m.y-e.y)/d*ps*dt;
         e.slowT=Math.max(e.slowT||0,0.12);
       }
       continue;
@@ -3269,41 +3511,21 @@ function drawFuryAura(){
    1) 已装部首化成小字，贴在角色身侧绕身缓行——一眼看出「这几个部首附在我身上」；
       人贴在方印四角、鬼化成游魂三点、兽钉在骨刺两侧。
    2) 自动出手的飞行体按职业各有形态：人方印、鬼游魂、兽骨刺。 */
+/* ===== 偏旁「环绕」已经废掉，这里只剩「刚拿到偏旁时的一圈气」 =====
+   以前这里让四个偏旁绕着角色转圈（人是一枚 12×12 的彩色小方印贴在身侧）。
+   现在偏旁是**长在字上**的：上槽在上方、左槽在左边，合体成一个字。
+   两套同时存在就变成了「字周围再飘四个小方块」——方印底板比字还显眼，
+   远看像四个 UI 图标绕着人转，和「合体字」的意图正好打架。
+   所以环绕整个删掉，只保留拿偏旁瞬间的那一圈提亮（instinctGlow）。 */
 function drawInstinctOrbit(){
-  const p=S.player, list=radList();
-  if(!list.length) return;
-  const kind=S.job.key;
   const glow=S.instinctGlow||0;
+  if(glow<=0.01) return;
+  const p=S.player;
   ctx.save();
   ctx.translate(p.x,p.y);
-  const n=list.length;
-  for(let i=0;i<n;i++){
-    const k=list[i], R=RADICALS[k];
-    const a=S.t*(kind==='gui'?1.15:0.7)+i*(6.2832/n)-Math.PI/2;
-    const rad=p.r+(kind==='shou'?13:(kind==='gui'?16:11));
-    const x=Math.cos(a)*rad, y=Math.sin(a)*rad*(kind==='ren'?0.78:1);
-    ctx.globalAlpha=0.48+0.22*Math.sin(S.t*4+i)+glow*0.3;
-    if(kind==='ren'){
-      // 人：小方印贴在身侧，端端正正
-      ctx.fillStyle=R.hex;
-      ctx.fillRect(x-6,y-6,12,12);
-      ctx.strokeStyle=rgba(PAPER,0.7); ctx.lineWidth=1; ctx.strokeRect(x-6,y-6,12,12);
-      ctx.fillStyle=PAPER; ctx.font='10px "Songti SC","STSong",serif';
-      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(R.name,x,y);
-    }else if(kind==='gui'){
-      // 鬼：游魂墨点拖一条淡尾
-      ctx.fillStyle=R.hex;
-      ctx.beginPath(); ctx.ellipse(x,y,4.6,6.4,a,0,6.2832); ctx.fill();
-      ctx.globalAlpha*=0.5; ctx.strokeStyle=R.hex; ctx.lineWidth=1.4;
-      ctx.beginPath(); ctx.moveTo(x,y); ctx.quadraticCurveTo(x-Math.cos(a)*10,y-Math.sin(a)*10+5,x-Math.cos(a)*16,y-Math.sin(a)*16); ctx.stroke();
-    }else{
-      // 兽：骨刺向外，尖端带朱
-      ctx.strokeStyle=BONE; ctx.lineWidth=3; ctx.lineCap='round';
-      ctx.beginPath(); ctx.moveTo(Math.cos(a)*(p.r+7),Math.sin(a)*(p.r+7)); ctx.lineTo(x,y); ctx.stroke();
-      ctx.fillStyle=R.hex;
-      ctx.beginPath(); ctx.arc(x,y,4.4,0,6.2832); ctx.fill();
-    }
-  }
+  ctx.globalAlpha=clamp(glow*0.55,0,1);
+  ctx.strokeStyle=rgba(PAPER,0.85); ctx.lineWidth=1.6;
+  ctx.beginPath(); ctx.arc(0,0,p.r+16*(1.6-glow*0.6),0,6.2832); ctx.stroke();
   ctx.restore();
   ctx.globalAlpha=1;
 }
@@ -3428,64 +3650,149 @@ function skillCost(slot){
 }
 function skillReady(slot){ return S.ink>=skillCost(slot); }
 
-/* 鬼技能：沿轨迹布一串爆点，每点炸一圈。招二更大更密，法师的清场手段。
-   伤害由技能倍率决定，普攻单体与它形成「点杀 / 清群」的分工。 */
-/* 鬼技能：招一沿朝向直线连爆，招二以自身为中心环形连爆。
-   两招形状一眼可分——直线是穿刺清路，环形是护体清场。 */
-/* 鬼技能落点：准星预览和实招共用这一份数据，避免「看到的圈」和「真炸的圈」对不上。
-   直线＝一排（蓄力两排），环形＝一圈（蓄力两圈）。 */
-function guiSpots(shape,big){
-  const line = shape==='line';
-  const cfg=(line?GUI_SKILL_RANGE.line:GUI_SKILL_RANGE.ring)[big?'s2':'s1'];
-  const p=S.player, f=p.face, nx=-f.y, ny=f.x;
-  const spots=[];
-  if(line){
-    const L=Math.max(150,W*cfg.span);
-    const rows=cfg.rows||1;
-    // 落点数由「半径 × 重叠率」反推：间距 = 直径 ×(1-overlap)，
-    // 这样每个雷圈的判定范围都会压住下一个，整条线连续覆盖、不留缝。
-    const step=Math.max(24,cfg.radius*2*(1-(cfg.overlap===undefined?0.18:cfg.overlap)));
-    const n=Math.max(2,Math.round(L/step));
-    for(let r=0;r<rows;r++){
-      const off=rows===1?0:(r-(rows-1)/2)*W*cfg.gap;
-      for(let i=1;i<=n;i++){
-        const d=L*i/n;
-        spots.push({x:p.x+f.x*d+nx*off, y:p.y+f.y*d+ny*off});
-      }
+/* ================= 鬼 · 三招三套打法 =================
+   三把字共用「布点各炸一圈」那一套时，玩起来是同一招换颜色——
+   这是「同质化」的根源。现在三招是三种动作，连瞄准方式都不同：
+
+     雷 · 连锁：打一个点，再从那个点跳到下一只怪，一段比一段弱。
+     风 · 风场：不炸，留一团会吸人的旋涡，站在里面持续掉血、被往里拽。
+     咒 · 传染：不炸，只挂；挂上就掉血，带着咒的怪一死，咒跳到旁边。
+
+   下面三个 targeting 函数是**纯计算**（不改状态），
+   准星预览和实招都调它，所以「看到什么」和「打到什么」永远是同一份数据。 */
+function ghostCfg(key,big){ return (GUI_SKILL[key]||GUI_SKILL.thunder)[big?'s2':'s1']; }
+
+/* 雷的连锁路径：准星 → 最近的怪 → 再跳最近的怪……一路串下去 */
+function ghostChainTargets(cfg){
+  const a=aimPoint(), p=S.player;
+  const out=[];
+  const used={};
+  // 式仍然有意义：直线式从准星那一点起手（朝外打），
+  // 环式从自己身边起手（护身）——被围住的时候，环式才是那一下。
+  const from=S.style==='ring'?{x:p.x,y:p.y}:a;
+  // 第一下：起手点附近有怪就咬在怪身上，没有就落在起手点
+  let best=null, bd=cfg.first*(S.style==='ring'?2.4:1.5);
+  for(const e of S.enemies){
+    if(e.dead) continue;
+    const d=Math.hypot(e.x-from.x,e.y-from.y);
+    if(d<bd+e.r){ bd=d; best=e; }
+  }
+  if(best){ used[best.id]=1; out.push({x:best.x,y:best.y,e:best}); }
+  else out.push({x:from.x,y:from.y,e:null});
+  let prev=out[0];
+  for(let i=0;i<cfg.jumps;i++){
+    let nb=null, nd=cfg.jumpR;
+    for(const e of S.enemies){
+      if(e.dead||used[e.id]) continue;
+      const d=Math.hypot(e.x-prev.x,e.y-prev.y);
+      if(d<nd){ nd=d; nb=e; }
+    }
+    if(!nb) break;
+    used[nb.id]=1;
+    prev={x:nb.x,y:nb.y,e:nb};
+    out.push(prev);
+  }
+  return out;
+}
+/* 风的风场落点：直线式落在准星，环式围自己一圈；蓄力多给两团 */
+function ghostWindSpots(cfg){
+  const a=aimPoint(), p=S.player;
+  const ring=S.style==='ring';
+  const out=[];
+  if(ring){
+    const R=Math.max(96,W*0.15);
+    for(let i=0;i<cfg.n;i++){
+      const ang=i/cfg.n*Math.PI*2+0.4;
+      out.push({x:p.x+Math.cos(ang)*R, y:p.y+Math.sin(ang)*R});
     }
   }else{
-    const rings=cfg.rings||1;
-    for(let r=0;r<rings;r++){
-      const R=Math.max(80,W*(r===0?cfg.r:cfg.inner));
-      for(let i=0;i<cfg.n;i++){
-        const a=i/cfg.n*Math.PI*2+(r?Math.PI/cfg.n:0);
-        spots.push({x:p.x+Math.cos(a)*R, y:p.y+Math.sin(a)*R});
-      }
+    for(let i=0;i<cfg.n;i++){
+      const off=cfg.n===1?0:(i-(cfg.n-1)/2)*(cfg.fan||0.4);
+      const ang=Math.atan2(a.y-p.y,a.x-p.x)+off;
+      const L=Math.hypot(a.x-p.x,a.y-p.y)||W*0.3;
+      out.push({x:p.x+Math.cos(ang)*L, y:p.y+Math.sin(ang)*L});
     }
   }
-  return {spots, radius:cfg.radius, smul:cfg.mul||1, cfg, line};
+  return out.map(clampToField);
 }
-function skillBurst(pts,dmg,big,act,shape){
-  const se=S.se, p=S.player;
-  const g=guiSpots(shape,big);
-  const line=g.line, radius=g.radius, hitDmg=dmg*g.smul;
-  const glyph = act.indexOf('strike')>=0?'雷':(act.indexOf('gust')>=0||act==='vortex')?'风':'咒';
-  const spots=g.spots;
-  let i=0;
-  for(const q of spots){
-    const delay=line?(0.10+i*0.045):(0.12+i*0.03);
-    S.telegraphs.push({pts:[{x:q.x-2,y:q.y},{x:q.x+2,y:q.y}],life:delay,max:delay,hex:se.hex,nodes:true});
-    S.parts.push({x:q.x,y:q.y,ring:true,r:8,max:radius,life:0.32,t:0,hex:se.hex});
+/* 咒的挂点：招一只挂准星最近的一只，招二挂准星一圈里全部（限量） */
+function ghostHexTargets(cfg){
+  // 同上：直线式挂准星那一片，环式挂自己身周这一圈
+  const p0=S.player;
+  const a=S.style==='ring'?{x:p0.x,y:p0.y}:aimPoint();
+  const out=[];
+  if(cfg.r>0){
+    for(const e of S.enemies){
+      if(e.dead) continue;
+      if(Math.hypot(e.x-a.x,e.y-a.y)>cfg.r+e.r) continue;
+      out.push(e);
+      if(out.length>=cfg.n) break;
+    }
+    return out;
+  }
+  let best=null, bd=1e9;
+  for(const e of S.enemies){
+    if(e.dead) continue;
+    const d=Math.hypot(e.x-a.x,e.y-a.y);
+    if(d<bd){ bd=d; best=e; }
+  }
+  // 招一也要有个射程：太远就只是空放一道符，不挂人
+  if(best && bd<=Math.max(160,W*cfg.range)) out.push(best);
+  return out;
+}
+
+/* 雷 · 连锁：落点排上队，每 0.055 秒劈一道，一段比一段弱。
+   电弧会从前一个落点连到下一个，所以「链」是看得见的。 */
+function ghostThunder(dmg,big){
+  const cfg=ghostCfg('thunder',big), se=S.se;
+  const chain=ghostChainTargets(cfg);
+  for(let i=0;i<chain.length;i++){
+    const q=chain[i];
+    const armed=0.09+i*0.055;
+    S.telegraphs.push({pts:[{x:q.x-2,y:q.y},{x:q.x+2,y:q.y}],
+      life:armed,max:armed,hex:se.hex,nodes:true});
     S.mines.push({
-      kind:'burst', glyph, r:radius, life:delay+0.4, max:delay+0.4,
-      hex:se.hex, x:q.x, y:q.y, armed:delay, delay:0, fired:false,
-      force:true, tick:0.4, dmg:hitDmg, act, swirl:!line
+      kind:'chain', glyph:'雷', r:cfg.r, dmgR:cfg.r, hex:se.hex,
+      x:q.x, y:q.y, armed, delay:0, fired:false, force:true, tick:0.4,
+      life:armed+0.5, max:armed+0.5,
+      dmg:dmg*Math.pow(cfg.decay,i), stun:cfg.stun, idx:i,
+      from:i>0?{x:chain[i-1].x,y:chain[i-1].y}:null
     });
-    i++;
   }
   S.shake=Math.max(S.shake,big?8:5);
   SFX.thunder();
 }
+/* 风 · 风场：留几团会吸人的旋涡，持续掉血。它不是「炸」，是「拖」。 */
+function ghostWind(dmg,big){
+  const cfg=ghostCfg('wind',big), se=S.se;
+  for(const q of ghostWindSpots(cfg)){
+    S.mines.push({
+      kind:'wind', glyph:'风', r:cfg.r, dmgR:cfg.r, hex:se.hex,
+      x:q.x, y:q.y, armed:0.12, delay:0, fired:false, force:false,
+      tick:cfg.tick, tickMax:cfg.tick, life:cfg.life, max:cfg.life,
+      pullR:cfg.r*1.25, pull:cfg.pull,
+      dmg:dmg*cfg.tickMul, tickDmg:dmg*cfg.tickMul
+    });
+    S.parts.push({x:q.x,y:q.y,ring:true,r:10,max:cfg.r,life:0.4,t:0,hex:se.hex});
+  }
+  SFX.wind();
+  noiseBurst(0.24,900,220,0.05);
+}
+/* 咒 · 传染：只挂不炸。挂上每 0.4 秒掉一次血；带咒的怪一死，
+   咒会跳到它旁边 spread 只同伴身上（数量来自配置，不再写死 1 只）。 */
+function ghostHex(dmg,big){
+  const cfg=ghostCfg('hex',big), se=S.se;
+  const list=ghostHexTargets(cfg);
+  for(const e of list){
+    e.curse={t:cfg.dur, dmg:dmg*cfg.dotMul, hex:se.hex, spread:cfg.spread, spreadR:cfg.spreadR};
+    e.hexAcc=0;
+    S.parts.push({x:e.x,y:e.y,ring:true,r:6,max:Math.max(30,e.r*2.4),life:0.34,t:0,hex:se.hex});
+    S.floats.push({x:e.x,y:e.y-e.r*1.6,vx:0,vy:-34,txt:'咒',life:0.7,t:0,seal:true});
+  }
+  if(list.length) SFX.curse();
+  else noiseBurst(0.08,700,260,0.03);
+}
+
 /* 剑技能形状：准星预览和实际攻击共用这一个数据源，避免看到的轨迹和打出去的不一致 */
 function swordSkillShape(big){
   const cfg=SWORD_BY_SHI[S.style==='ring'?'ring':'wave'][big?'s2':'s1'];
@@ -3530,7 +3837,10 @@ function swordCircleRing(rFrac,width,scale){
 /* 爪·扑：向前冲一段并撕开沿途（唯一的位移技能） */
 function beastClawDash(pts,dmg,big){
   sweepPts(pts,28,dmg,S.style);
-  dashAlong(pts,big?0.24:0.20);
+  // 位移时长逐式配：绕圈的路线长，给的时间也要长一点，
+  // 否则「一秒一万像素」——人还没看清就已经站到对面去了。
+  const d=BEAST_PATH[big?'durBig':'dur']||BEAST_PATH.dur;
+  dashAlong(pts,d[d.style]||0.20);
   layClawMark(pts,dmg*0.7,S.se.hex,1.1,3.0,'rake');
 }
 /* 爪·裂：原地多段爪痕，纯输出不位移 */
@@ -3749,12 +4059,17 @@ function castSkill(slot){
     else if(shape.self==='guard'){ S.guardT=Math.max(S.guardT,1.2); flashHint('环阵护体 · 挨打减伤'); }
   }
 
-  // —— 鬼：布点连爆系 ——
-  else if(act==='strike'||act==='gust'||act==='hex'||
-          act==='strikeBig'||act==='vortex'||act==='hexBig'){
-    const bigBurst=(act==='strikeBig'||act==='vortex'||act==='hexBig');
-    // 形态由式决定：直线式一排（蓄力两排），环形式一圈（蓄力两圈）
-    skillBurst(pts,dmg,bigBurst,act,S.style==='ring'?'ring':'line');
+  // —— 鬼：三招三套打法，不再是同一套「布点各炸一圈」——
+  // 雷＝连锁（打一个点，再跳到下一只怪）；风＝风场（持续吸人掉血）；
+  // 咒＝传染（只挂不炸，死了往旁边跳）。倍率也各走各的配置。
+  else if(act==='strike'||act==='strikeBig'){
+    ghostThunder(dmg*ghostCfg('thunder',act==='strikeBig').mul,act==='strikeBig');
+  }
+  else if(act==='gust'||act==='vortex'){
+    ghostWind(dmg*ghostCfg('wind',act==='vortex').mul,act==='vortex');
+  }
+  else if(act==='hex'||act==='hexBig'){
+    ghostHex(dmg*ghostCfg('hex',act==='hexBig').mul,act==='hexBig');
   }
 
   // —— 兽：爪位移 / 牙拉怪 / 角聚怪控制 ——
@@ -3787,6 +4102,22 @@ function castSkill(slot){
 /* 换字连携的倍率出口：没有窗口就返回 1，调用方不用自己判空 */
 function linkMul(){
   return (S.link && S.link.t>0) ? LINK.mul : 1;
+}
+/* 蓄满（二段）的那一下。四件事一起给，缺一件玩家就会怀疑「到底满了没有」：
+   ① 脚下一圈朱砂荡开（视觉落在角色身上，不在被手指挡住的按钮上）
+   ② 两句上行清音（听感上和招一那记「唰」完全不同）
+   ③ 一句浮字，写明这是第几档
+   ④ 一下短震（手上有反馈，眼睛可以继续看敌人） */
+function chargeTier2Fx(){
+  const F=SKILL_KEY.tier2, p=S.player;
+  S.radRings.push({x:p.x,y:p.y,r:26,kind:'jin',hex:SEAL,life:F.ringLife,max:F.ringLife,solid:false});
+  S.parts.push({x:p.x,y:p.y,ring:true,r:18,max:F.ringMax,life:0.34,t:0,hex:SEAL});
+  S.floats.push({x:p.x,y:p.y-46,vx:0,vy:-38,txt:F.text,life:0.7,t:0,seal:true});
+  S.flash=Math.max(S.flash,F.flash);
+  S.shake=Math.max(S.shake,F.shake);
+  S.skillBtn.tier2=1;
+  SFX.chargeFull();
+  buzz(F.buzz);
 }
 function aySafe(v){ return Math.abs(v)>0.001?v:1; }
 /* 沿给定轨迹位移一小段（兽技能的位移部分） */
@@ -3844,6 +4175,8 @@ function beastBasic(){
   const r=REACH[zi.key]||REACH.sword;
   const L=Math.max(110,W*r.p*0.7)*step.len;
   const pts=[{x:S.player.x,y:S.player.y},{x:S.player.x+f.x*L,y:S.player.y+f.y*L}];
+  // 兽的普攻不走 fire()，轨迹残影要在这里单独留一条，否则兽一辈子看不到轨迹上的偏旁
+  radTrailFrom(pts);
   const dmg=16*ziDmg()*se.dmgMul*furyDmg()*step.mul;
   const hit=[];
   for(const e of S.enemies){
@@ -4013,11 +4346,23 @@ function update(dt){
   if(S.atkBtn.cool>0) S.atkBtn.cool-=dt;
   // 技能键：蓄满自动放招二
   if(S.skillBtn.flash>0) S.skillBtn.flash=Math.max(0,S.skillBtn.flash-dt*3.4);
+  if(S.skillBtn.tier2>0) S.skillBtn.tier2=Math.max(0,S.skillBtn.tier2-dt*3.0);
   if(S.skillBtn.hold!==null && !S.skillBtn.longFired){
     S.skillBtn.t+=dt;
+    // 进度音：越接近满档音越高。手指按在按钮上，眼睛看不见那圈朱砂，
+    // 耳朵却一直知道还差多少——这是「蓄力」唯一不靠盯 UI 的反馈。
+    const kk=Math.min(1,S.skillBtn.t/SKILL_KEY.holdAt);
+    if(kk>SKILL_KEY.tick.from && kk<1){
+      S.skillBtn.tickT=(S.skillBtn.tickT||0)-dt;
+      if(S.skillBtn.tickT<=0){ S.skillBtn.tickT=SKILL_KEY.tick.gap; SFX.chargeTick(kk); }
+    }
     if(S.skillBtn.t>=SKILL_KEY.holdAt){
       S.skillBtn.longFired=true;
-      castSkill(2);
+      // 墨不够放招二时不要静默失败：退回招一。
+      // 以前这里是「蓄满→放招二→墨不足→什么也没发生→松手也不再放招一」，
+      // 玩家看到的就是「技能键坏了」。
+      if(skillReady(2) && castSkill(2)) chargeTier2Fx();
+      else castSkill(1);
     }
   }
   // 换键按住 0.55 秒＝换字。到点立刻执行，不等松手，手感才跟得上
@@ -4095,10 +4440,15 @@ function update(dt){
       const p=pointAt({pts:S.dash.route,cum:S.dash.cum,total:S.dash.total},S.dash.s);
       S.player.x=clamp(p.x,EDGE+4,MW-EDGE-4);
       S.player.y=clamp(p.y,EDGE+4,MH-EDGE-4);
-    }else{
+    }else if(S.dash.vx!==undefined){
+      // 兜底：直线冲刺。speed 是 px/s，按剩余时间做缓出（k 从 1 收到 0），
+      // 位移总量 ≈ speed×dur/2，所以给 speed 时要按两倍算。
+      // 注意 vx/vy 是**单位向量**——以前这里写成 vx*k*dt*6，
+      // 单位向量乘出来每帧不到一个像素，整段位移≈0，看起来就是「没冲出去」。
       const k=Math.max(0,S.dash.t/S.dash.dur);
-      S.player.x=clamp(S.player.x+S.dash.vx*k*dt*6,EDGE+4,MW-EDGE-4);
-      S.player.y=clamp(S.player.y+S.dash.vy*k*dt*6,EDGE+4,MH-EDGE-4);
+      const step=(S.dash.speed||0)*dt*k;
+      S.player.x=clamp(S.player.x+S.dash.vx*step,EDGE+4,MW-EDGE-4);
+      S.player.y=clamp(S.player.y+S.dash.vy*step,EDGE+4,MH-EDGE-4);
     }
     if(S.dash.t<=0) S.dash=null;
   }
@@ -4539,6 +4889,9 @@ function update(dt){
   for(const tg of S.telegraphs) tg.life-=dt;
   for(const rg of S.radRings) rg.life-=dt;
   if(S.radRings.length) S.radRings=S.radRings.filter(rg=>rg.life>0);
+  // 轨迹残影：只数时间，不做任何判定
+  for(const rt of S.radTrails) rt.t+=dt;
+  if(S.radTrails.length) S.radTrails=S.radTrails.filter(rt=>rt.t<rt.life);
   if(S.telegraphs.length) S.telegraphs=S.telegraphs.filter(tg=>tg.life>0);
 
   // 字碑刻下的笔画：站在上面就掉血，会自己淡掉
@@ -4860,6 +5213,7 @@ let _pfOn=location.search.indexOf('perf=3')>=0, _pfN=0, _pfT0=0, _pfWorst=0, _pf
    用一个跟 rAF 无关的定时器盯着帧计数，超过 1.2 秒没动就换代重挂一次循环。
    _loopGen 是「代」——旧的链发现自己的代号过期就自己退场，绝不会挂出两条循环。 */
 let _loopGen=0, _frames=0, _lastFrameAt=0;
+let _errStreak=0;   // 连续出错帧数，用于「坏对象自愈」
 function loop(ts){
   const gen=_loopGen;
   _frames++; _lastFrameAt=performance.now();
@@ -4878,6 +5232,7 @@ function loop(ts){
     }
     const _t0=_pfOn?performance.now():0;
     render();
+    _errStreak=0;   // 这一帧走通了，连续出错计数归零
     // ?perf=3：真实 rAF 下的帧计数与最慢一帧，用来判断是不是「真的卡住了」
     if(_pfOn){
       _pfN++;
@@ -4888,6 +5243,23 @@ function loop(ts){
     S.err=(err&&err.message)||String(err);
     S.errN=(S.errN||0)+1;
     if(S.errN<6) document.title='ERR '+S.err;
+    /* ===== 坏对象自愈 =====
+       最要命的不是「某一帧出错」，而是「同一个坏对象每帧都出错」：
+       异常发生在 update() 中途，那个对象没被 filter 掉，于是下一帧照样炸，
+       画面永远停在「这一帧出错，已跳过」——真机上就是「点了没反应」。
+       （右槽/下槽偏旁的 TDZ 错误就是这么把整局卡死的。）
+       连炸 3 次就把所有**瞬时特效**清空：招式、矿、区域、弹、轨迹、碎片。
+       玩家、怪、波次、血量一概不动——损失一屏特效，换回能继续玩。 */
+    _errStreak=(_errStreak||0)+1;
+    if(_errStreak>=3){
+      try{
+        S.attacks.length=0; S.mines.length=0; S.zones.length=0;
+        S.shots.length=0; S.bolts.length=0; S.shells.length=0;
+        S.trails.length=0; S.rings.length=0; S.parts.length=0;
+        S.floats.length=0; S.slashes.length=0; S.pounce=null; S.flurry=null;
+      }catch(e3){}
+      _errStreak=0;
+    }
     // 这一帧画废了也别留一屏乱码：铺回纸底，写一行小字，人还能继续玩
     try{
       ctx.save();
@@ -5073,7 +5445,7 @@ function reset(){
   S.fury=0; S.furyOn=0; S.furyPop=0; S.bcombo=0; S.bcomboT=0; S.link=null;
   S.runT=0; S.hits=0; S.grade='C';
   S.enemies=[]; S.attacks=[]; S.walls=[]; S.trails=[]; S.rings=[]; S.shots=[]; S.bolts=[];
-  S.gusts=[]; S.arrays=[]; S.telegraphs=[]; S.shells=[]; S.radRings=[];
+  S.gusts=[]; S.arrays=[]; S.telegraphs=[]; S.shells=[]; S.radRings=[]; S.radTrails=[];
   S.lock=null; S.lockT=0;
   S.parts=[]; S.floats=[]; S.slashes=[]; S.dash=null; S.marks=[]; S.markTick=0;
   S.zones=[]; S.mines=[]; S.pounce=null; S.flurry=null;
@@ -5127,6 +5499,7 @@ function startGame(){
 const TOUCH=('ontouchstart' in window)||navigator.maxTouchPoints>0||/[?&]touch=1/.test(location.search);
 let portraitBlocked=false;
 let _orientOn=false;
+let _orientShown=false;   // 一局只提示一次
 
 function syncOrient(){
   const vs=viewportSize();
@@ -5136,7 +5509,19 @@ function syncOrient(){
   const need=TOUCH && portrait && inGame;
   portraitBlocked=false;
   const el=document.getElementById('rotate');
-  if(el && need!==_orientOn){ el.classList.toggle('on',need); _orientOn=need; }
+  if(!el) return;
+  /* 一局只提示一次，3.5 秒淡出（CSS 的 rzfade 负责收尾）。
+     以前是 need 为真就一直 .on，竖屏录屏时顶上永远挂着一条黑条，
+     被当成了外部软件的悬浮控件——其实就是它。 */
+  if(need && !_orientShown){
+    _orientShown=true;
+    el.classList.remove('on');
+    void el.offsetWidth;          // 强制重排，动画才会重新播
+    el.classList.add('on');
+  }else if(!need && _orientShown){
+    // 转成横屏了：立刻收掉，不要等动画
+    el.classList.remove('on');
+  }
 }
 
 /* 安卓 Chrome 能真的锁成横屏；iOS 不支持，那边就靠提示页让人自己转 */
@@ -5163,7 +5548,7 @@ function dropInputs(){
   S.joy.id=null; S.joy.active=false; S.joy.kx=0; S.joy.ky=0;
   S.atkBtn.hold=null; S.atkBtn.charge=0; S.atkBtn.charging=false; S.atkBtn.holdFrom=null; S.atkBtn.aiming=false;
   S.sw.hold=null; S.sw.t=0; S.sw.longFired=false;
-  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false;
+  S.skillBtn.hold=null; S.skillBtn.t=0; S.skillBtn.longFired=false; S.skillBtn.tickT=0;
   S.ultBtn.hold=null;
 }
 window.addEventListener('blur',dropInputs);
