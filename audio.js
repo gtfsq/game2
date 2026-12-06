@@ -299,8 +299,10 @@ function bodyPts(kind,ux,uy,lvl){
     if(kind==='line'){
       ax=R*t;                        // 一条直线冲过去
     }else if(kind==='arc'){
-      ax=R*Math.sin(t*Math.PI*0.5)*0.92;   // 先压上再侧切，像绕到人背后
-      bx=R*Math.sin(t*Math.PI)*0.74;
+      // 先压上再侧切：前半程就是一条直线（正面的敌人照样吃招），
+      // 过了半程才往侧面绕。以前一出发就往旁边拐，正面目标整条路都够不着。
+      if(t<0.5){ ax=R*(t*2)*0.62; }
+      else { ax=R*(0.62+(t-0.5)*2*0.30); bx=R*(t-0.5)*2*0.55; }
     }else if(kind==='wave'){
       // 三段折跳：三个落点，中间是跳过去的直线段
       const seg=Math.min(2,Math.floor(t*3)), f=t*3-seg;

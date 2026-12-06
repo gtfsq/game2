@@ -934,14 +934,17 @@ function drawReticle(){
     return;
   }
   if(tj==='gui'){
-    const pts=nodePts(S.style,S.player.face.x,S.player.face.y);
+    // 预览和实招共用 guiSpots：点按看一排/一圈，按住蓄力立刻变成两排/两圈，
+    // 圈的大小也用真实爆炸半径，不再画一个固定 46 的假圈。
+    const big=(S.skillBtn.hold!==null);
+    const g=guiSpots(S.style==='ring'?'ring':'line',big);
     ctx.save();
     ctx.strokeStyle=S.se.hex;
     ctx.setLineDash([4,5]);
-    for(const q of pts){
+    for(const q of g.spots){
       ctx.globalAlpha=ready?0.26:0.10;
       ctx.lineWidth=1.2;
-      ctx.beginPath(); ctx.arc(q.x,q.y,46,0,6.2832); ctx.stroke();
+      ctx.beginPath(); ctx.arc(q.x,q.y,g.radius,0,6.2832); ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(q.x-6,q.y); ctx.lineTo(q.x+6,q.y);
       ctx.moveTo(q.x,q.y-6); ctx.lineTo(q.x,q.y+6);
@@ -1317,16 +1320,115 @@ function drawRadRings(){
   }
 }
 
+/* ================= 角色质感层 =================
+   角色本体一直是「实心墨块」——形对了，但没有笔意：边缘齐得像剪刀裁的，
+   面上也没有纸。这里补两笔：
+     ① 散锋：沿轮廓外扫一圈抖动的短线，像毛笔在宣纸上洇开的毛边；
+     ② 飞白：墨体内部点几处纸色，让「墨」是刷上去的而不是填色的。
+   都是纯程序化，逐帧用 S.t 做极缓的呼吸，不动形状，只加质感。 */
+/* 沿一条路径的「法线向外」扫出散锋。
+   pathFn(a) 返回该方向上的 {x0,y0,x1,y1}：x0y0 是轮廓上的点，x1y1 是往外一撇的毛尖。
+   角色形状各不相同（方印 / 墨团 / 兽首），毛边必须贴着各自的轮廓走，
+   不然圆的毛边贴在方块上会露馅。 */
+function drawInkHalo(pathFn,seed,alpha,color){
+  const n=26;
+  ctx.save();
+  ctx.strokeStyle=color||INK;
+  ctx.lineCap='round';
+  for(let i=0;i<n;i++){
+    const a=i/n*6.2832;
+    const jitter=Math.sin(a*5.7+seed*3.1)*0.5+0.5;
+    const p=pathFn(a);
+    if(!p) continue;
+    ctx.globalAlpha=alpha*(0.22+0.34*(1-jitter));
+    ctx.lineWidth=2.4-jitter*1.5;   // 笔锋：起笔重、收笔轻
+    ctx.beginPath();
+    ctx.moveTo(p.x0,p.y0);
+    ctx.lineTo(p.x1,p.y1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+/* 飞白：干笔擦过纸面留下的白色残痕。
+   不是白圆点——点是「破洞」，笔画残痕才像飞白。
+   每一道都带方向（斜擦），长短不一，边缘还带一点毛。
+   注意：飞白必须绕开正中央——那儿压着字，糊了字就认不出部首了。 */
+function drawInkDry(r,seed,alpha){
+  const n=6;
+  ctx.save();
+  ctx.fillStyle=PAPER;
+  for(let i=0;i<n;i++){
+    const a=(i/n)*6.2832+seed*2.3;
+    const d=r*(0.52+0.30*((i*0.37+seed)%1));   // 半径下限抬高：只在「外围一圈」飞白
+    const px=Math.cos(a)*d, py=Math.sin(a)*d*0.82;
+    const rr=r*(0.10+0.08*((i*0.61+seed)%1));
+    // 干笔是斜着擦的：方向大致一致，角度随位置微偏
+    const ang=-0.72+Math.sin(a*2.1+seed)*0.34;
+    ctx.globalAlpha=alpha*(0.20+0.22*((i*0.43+seed)%1));
+    // 用一道扁椭圆当笔痕：长轴顺着擦的方向
+    ctx.save();
+    ctx.translate(px,py);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(0,0,rr*1.7,rr*0.40,0,0,6.2832);
+    ctx.fill();
+    // 笔痕边缘再补一点点纸色，让它有毛边而不是一个规整椭圆
+    ctx.globalAlpha=alpha*0.14;
+    ctx.beginPath();
+    ctx.ellipse(rr*0.6,-rr*0.14,rr*0.8,rr*0.22,0,0,6.2832);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawPlayer(){
   const p=S.player, job=S.job&&S.job.key||'ren';
   const f=p.face, ang=Math.atan2(f.y,f.x);
   const base=S.invuln>0?(0.48+0.28*Math.abs(Math.sin(S.invuln*22))):1;
   const pulse=0.5+0.5*Math.sin(S.t*4.6);
   ctx.save(); ctx.globalAlpha=base;
-  // 落地墨影：不再给角色套一圈白色外框。
-  ctx.fillStyle='rgba(28,23,18,0.18)';
-  ctx.beginPath(); ctx.ellipse(p.x+3,p.y+p.r*0.80,p.r*1.46,p.r*0.48,-0.08,0,6.2832); ctx.fill();
+  // 落地墨影：不再是实心椭圆，而是三层叠出来的「湿影」——芯实、边虚、外有一圈洇。
+  const shY=p.y+p.r*0.80;
+  ctx.save();
+  ctx.fillStyle='rgba(28,23,18,0.20)';
+  ctx.beginPath(); ctx.ellipse(p.x+3,shY,p.r*1.44,p.r*0.46,-0.08,0,6.2832); ctx.fill();
+  ctx.fillStyle='rgba(28,23,18,0.10)';
+  ctx.beginPath(); ctx.ellipse(p.x+5,shY+1,p.r*1.86,p.r*0.62,-0.08,0,6.2832); ctx.fill();
+  ctx.globalAlpha=base*0.06;
+  ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.ellipse(p.x+6,shY+2,p.r*2.30,p.r*0.78,-0.08,0,6.2832); ctx.fill();
+  ctx.restore();
+  ctx.globalAlpha=base;
   ctx.translate(p.x,p.y); ctx.rotate(ang);
+  // 散锋毛边：贴着各自的轮廓往外扫，角色就不是「剪贴」的了
+  const pr=p.r;
+  const outline = job==='ren'
+    ? (function(a){          // 人：一方印胚，是方角
+        const r=pr*1.02, w=r*0.88, h=r*0.93;
+        const ax=Math.abs(Math.cos(a)), ay=Math.abs(Math.sin(a));
+        const m=Math.max(ax,ay); if(m<0.001) return null;
+        return {x:Math.cos(a)/m*w, y:Math.sin(a)/m*h};
+      })
+    : job==='gui'
+    ? (function(a){          // 鬼：扁圆墨团
+        const r=pr*1.04;
+        return {x:Math.cos(a)*r, y:Math.sin(a)*r*0.85};
+      })
+    : (function(a){           // 兽：兽首，前宽后窄
+        const r=pr;
+        return {x:Math.cos(a)*r*1.05, y:Math.sin(a)*r*0.88};
+      });
+  drawInkHalo(function(a){
+    const o=outline(a);
+    if(!o) return null;
+    const m=Math.hypot(o.x,o.y)||1;
+    // 毛尖沿半径往外一撇，长短随位置起伏：像散锋，不像刺
+    const j=0.5+0.5*Math.sin(a*5.7+S.t*0.9+ang);
+    const len=pr*(0.045+0.075*j);
+    return {x0:o.x,y0:o.y,x1:o.x+o.x/m*len,y1:o.y+o.y/m*len};
+  }, S.t*0.10+ang*0.7, base*(0.30+0.10*pulse), job==='shou'?INK_LIGHT:INK);
+  ctx.globalAlpha=base;
   if(job==='ren'){
     // 人：一方楷书印胚，四角略有缺口，像压在纸上的墨印。
     const r=p.r*1.02;
@@ -1376,6 +1478,19 @@ function drawPlayer(){
     for(let i=-1;i<=1;i++){ ctx.beginPath(); ctx.moveTo(-7,i*7); ctx.lineTo(0,i*7-2); ctx.lineTo(7,i*7); ctx.stroke(); }
     ctx.globalAlpha=base;
   }
+  // 浓墨核心：压在剪影下半部，把「墨」的重量坐住。
+  // 放在本体之后、字之前——字要浮在最上层，不能被墨吞掉。
+  // 兽首本来就是焦墨，再压就成一坨了，所以给兽减弱。
+  const coreA = job==='shou' ? 0.16 : 0.34;
+  ctx.globalAlpha=base*coreA;
+  ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.ellipse(0,p.r*0.22,p.r*0.70,p.r*0.56,0,0,6.2832); ctx.fill();
+  ctx.globalAlpha=base;
+  // 飞白：压在浓墨之上，字之下。墨是刷上去的，所以要有干笔擦过的白。
+  // 人（拓印）最明显，鬼（湿墨）最淡，兽（焦墨）居中。
+  if(job==='ren')      drawInkDry(p.r*1.00,0.31,base*1.25);
+  else if(job==='gui') drawInkDry(p.r*1.02,0.77,base*0.80);
+  else                 drawInkDry(p.r*1.02,0.53,base*1.05);
   // 书体字仍是识别核心，使用旧纸色而非纯白。
   const sc=1+0.14*Math.sin(S.morph*Math.PI);
   ctx.save(); ctx.rotate(-ang); ctx.scale(sc,sc);
@@ -1442,24 +1557,107 @@ function drawGlyph(kind,cx,cy,s,color,lw){
    两排按钮撤掉以后，屏幕右下一大片让给了战场，手指还是那两根。 */
 
 /* 技能键：短按招一，长按蓄满招二；外圈显示当前招式名与墨耗 */
+/* ================= 按钮 =================
+   三个键（普攻/技能/大招/换式）原来是「半透明圆」，看着像调试用的占位符。
+   统一改成一枚宣纸圆牌：纸面带毛边、墨圈是手画的（起收笔有轻重）、
+   右下角压一枚朱印，底下有一道投影让它浮起来。
+   全部程序化绘制，一张图都不用。 */
+function inkCircle(x,y,r,seed){
+  // 手绘感：半径按角度轻微起伏，起笔收笔处略重
+  const n=26, wob=0.026+0.012*Math.sin(seed*7.13);
+  ctx.beginPath();
+  for(let i=0;i<=n;i++){
+    const a=i/n*6.2832;
+    const rr=r*(1+Math.sin(a*3+seed)*wob+Math.sin(a*7+seed*2.1)*wob*0.45);
+    const px=x+Math.cos(a)*rr, py=y+Math.sin(a)*rr;
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+/* 纸牌：外圈墨线 + 内圈淡墨 + 一枚朱印 + 底部投影 */
+function paperBtn(x,y,r,opt){
+  const o=opt||{};
+  const ink=o.ink||INK, seal=o.seal||SEAL;
+  ctx.save();
+  // 投影：往下压一点，牌就有厚度
+  ctx.globalAlpha=0.13;
+  ctx.fillStyle='#3a352e';
+  ctx.beginPath(); ctx.ellipse(x+2.5,y+4,r*0.94,r*0.90,0,0,6.2832); ctx.fill();
+  // 纸面：不是纯色，中心亮边缘暗，像一张压平的宣纸
+  const g=ctx.createRadialGradient(x-r*0.22,y-r*0.26,r*0.12,x,y,r*1.02);
+  g.addColorStop(0,'rgba(250,247,238,0.98)');
+  g.addColorStop(0.62,'rgba(236,230,214,0.94)');
+  g.addColorStop(1,'rgba(206,197,178,0.90)');
+  ctx.globalAlpha=o.alpha===undefined?1:o.alpha;
+  ctx.fillStyle=g;
+  inkCircle(x,y,r,o.seed||0); ctx.fill();
+  // 墨边：外圈一道粗墨（重按的那种），内圈一道极淡的飞白
+  ctx.globalAlpha=(o.alpha===undefined?1:o.alpha)*(o.lineAlpha===undefined?1:o.lineAlpha);
+  ctx.strokeStyle=ink; ctx.lineWidth=o.lw||1.9; ctx.lineJoin='round';
+  inkCircle(x,y,r,o.seed||0); ctx.stroke();
+  ctx.globalAlpha=(o.alpha===undefined?1:o.alpha)*0.30;
+  ctx.strokeStyle='#8c877c'; ctx.lineWidth=0.9;
+  inkCircle(x,y,r*0.80,(o.seed||0)+1.7); ctx.stroke();
+  // 朱印：右下角一枚小小的方印，是整块画面里唯一的暖色
+  if(o.stamp!==false){
+    ctx.globalAlpha=(o.alpha===undefined?1:o.alpha)*(o.stampAlpha===undefined?0.80:o.stampAlpha);
+    ctx.fillStyle=seal;
+    const sz=Math.max(3,r*0.20);
+    ctx.translate(x+r*0.60,y+r*0.62); ctx.rotate(-0.16);
+    ctx.fillRect(-sz*0.5,-sz*0.5,sz,sz);
+    // 印泥不匀：右下角缺一小块
+    ctx.globalCompositeOperation='destination-out';
+    ctx.fillRect(sz*0.16,sz*0.18,sz*0.34,sz*0.32);
+    ctx.globalCompositeOperation='source-over';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  ctx.restore();
+}
+
+/* 圆牌外面再罩一层光：就绪时微微发亮，冷却时暗下去 */
+function btnGlow(x,y,r,color,amount){
+  if(amount<=0.001) return;
+  ctx.save();
+  ctx.globalAlpha=amount;
+  const g=ctx.createRadialGradient(x,y,r*0.72,x,y,r*1.45);
+  g.addColorStop(0,'rgba(0,0,0,0)');
+  g.addColorStop(0.55,rgba(color,0.42));
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g;
+  ctx.beginPath(); ctx.arc(x,y,r*1.45,0,6.2832); ctx.fill();
+  ctx.restore();
+}
+
 function drawSkillBtn(){
   const b=S.skillBtn, jk=(S.job&&S.job.key)||'ren';
   const sk=skillOf();
-  const cur=(jk==='gui')?sk[S.skillSlot===2?'s2':'s1']:sk.s1;
+  const cur=sk.s1;
   const held=b.hold!==null, ready=skillReady(1);
   ctx.save();
-  ctx.globalAlpha=held?0.16:0.10;
-  ctx.fillStyle=S.se.hex;
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832); ctx.fill();
-  ctx.globalAlpha=ready?0.80:0.42;
-  ctx.strokeStyle=ready?S.se.hex:SEAL; ctx.lineWidth=ready?2:2.4;
-  if(!ready) ctx.setLineDash([4,3]);
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832); ctx.stroke();
-  ctx.setLineDash([]);
+  // 就绪时罩一层朱光，一眼看出「这一下能放」
+  btnGlow(b.x,b.y,b.r,SEAL,ready?0.34:0);
+  // 纸牌：就绪时用本命的药色做边，不就绪退回墨色
+  paperBtn(b.x,b.y,b.r,{
+    seed:1.3,
+    ink:ready?S.se.hex:INK,
+    seal:ready?SEAL:'#8c877c',
+    alpha:held?0.72:0.94,
+    stampAlpha:ready?0.85:0.32
+  });
+  // 未就绪：整块压暗，并且虚线提示「在回墨」
+  if(!ready){
+    ctx.globalAlpha=0.44;
+    ctx.fillStyle='#3a352e';
+    inkCircle(b.x,b.y,b.r,1.3); ctx.fill();
+    ctx.globalAlpha=0.30; ctx.strokeStyle=SEAL; ctx.lineWidth=1.4;
+    ctx.setLineDash([4,4]);
+    inkCircle(b.x,b.y,b.r-3,1.3); ctx.stroke();
+    ctx.setLineDash([]);
+  }
   // 长按进度：朱砂绕满＝招二
   if(held && !b.longFired){
     const k=clamp(b.t/SKILL_KEY.holdAt,0,1);
-    ctx.globalAlpha=0.9; ctx.strokeStyle=SEAL; ctx.lineWidth=3; ctx.lineCap='round';
+    ctx.globalAlpha=0.92; ctx.strokeStyle=SEAL; ctx.lineWidth=3.4; ctx.lineCap='round';
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r+4,-Math.PI/2,-Math.PI/2+6.2832*k); ctx.stroke();
   }
   if(b.flash>0){
@@ -1467,51 +1665,54 @@ function drawSkillBtn(){
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r+3+8*(1-b.flash),0,6.2832);
     ctx.strokeStyle=SEAL; ctx.lineWidth=2; ctx.stroke();
   }
-  ctx.globalAlpha=0.95; ctx.fillStyle=INK;
-  ctx.font='16px "Songti SC","STSong",serif';
+  ctx.globalAlpha=0.97; ctx.fillStyle=INK;
+  ctx.font='17px "Songti SC","STSong",serif';
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText(cur.name.charAt(0),b.x,b.y-4);
-  ctx.globalAlpha=0.7; ctx.fillStyle=ready?MID:SEAL;
+  ctx.fillText(cur.name.charAt(0),b.x,b.y-5);
+  ctx.globalAlpha=0.78; ctx.fillStyle=ready?MID:SEAL;
   ctx.font='9px "Songti SC","STSong",serif';
-  ctx.fillText(ready?(skillCost(1)+'墨'):('缺'+(skillCost(1)-Math.floor(S.ink))),b.x,b.y+11);
+  ctx.fillText(ready?(skillCost(1)+'墨'):('缺'+(skillCost(1)-Math.floor(S.ink))),b.x,b.y+12);
   ctx.restore();
 }
 
 function drawSwitchKey(){
   const b=S.sw, jk=(S.job&&S.job.key)||'ren';
-  const lab=(jk==='gui')?(S.skillSlot===2?'贰':'壹'):(SHI_LABEL[S.style]||'波');
+  const lab=SHI_LABEL[S.style]||'波';
   const held=b.hold!==null;
   ctx.save();
-  ctx.globalAlpha=held?0.40:0.22;
-  ctx.fillStyle=PAPER;
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832); ctx.fill();
-  ctx.globalAlpha=held?0.55:0.30;
-  ctx.strokeStyle=INK; ctx.lineWidth=1.3;
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832); ctx.stroke();
+  // 换式键最小，用一枚小纸牌，别跟三个主键抢注意力
+  paperBtn(b.x,b.y,b.r,{
+    seed:3.9,
+    ink:'#6b665f',
+    seal:'#a5a097',
+    alpha:held?0.88:0.74,
+    lw:1.5,
+    stampAlpha:0.42
+  });
   // 长按进度：一圈朱砂绕满就是换字
   if(held && !b.longFired){
     const k=clamp(b.t/0.45,0,1);
-    ctx.globalAlpha=0.85;
+    ctx.globalAlpha=0.88;
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r+4.5,-Math.PI/2,-Math.PI/2+6.2832*k);
-    ctx.strokeStyle=SEAL; ctx.lineWidth=2.6; ctx.lineCap='round'; ctx.stroke();
+    ctx.strokeStyle=SEAL; ctx.lineWidth=2.8; ctx.lineCap='round'; ctx.stroke();
   }
   // 刚换过：往外扩一圈，确认「切了」
   if(b.flash>0){
-    ctx.globalAlpha=b.flash*0.50;
+    ctx.globalAlpha=b.flash*0.55;
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r+3+7*(1-b.flash),0,6.2832);
     ctx.strokeStyle=SEAL; ctx.lineWidth=1.8; ctx.stroke();
   }
-  ctx.globalAlpha=0.90;
+  ctx.globalAlpha=0.94;
   ctx.fillStyle=S.se.hex;
-  ctx.font='18px "Songti SC","STSong",serif';
+  ctx.font='19px "Songti SC","STSong",serif';
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText(lab,b.x,b.y-5);
-  ctx.globalAlpha=0.52;
+  ctx.fillText(lab,b.x,b.y-6);
+  ctx.globalAlpha=0.62;
   ctx.fillStyle=MID;
   ctx.font='9px "Songti SC","STSong",serif';
-  ctx.fillText((jk==='gui')?'技能':S.zi.name,b.x,b.y+12);
+  ctx.fillText(S.zi.name,b.x,b.y+12);
   // 左右两个小箭头：不用解释也知道这键是「转着换」
-  ctx.globalAlpha=0.34;
+  ctx.globalAlpha=0.42;
   ctx.strokeStyle=MID; ctx.lineWidth=1.2; ctx.lineCap='round'; ctx.lineJoin='round';
   for(const sg of [-1,1]){
     const px=b.x+sg*(b.r-6.5);
@@ -1786,29 +1987,36 @@ function drawUltFx(){
 function drawUltBtn(){
   const b=S.ultBtn, ready=ultReady(), cost=ultCost(), U=ultOf();
   ctx.save();
-  ctx.globalAlpha=ready?0.26:0.12;
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832);
-  ctx.fillStyle=PAPER; ctx.fill();
-  ctx.globalAlpha=ready?(0.58+0.20*Math.sin(S.t*5.2)):0.20;
-  ctx.strokeStyle=ready?SEAL:INK; ctx.lineWidth=ready?2.4:1.4;
-  ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832); ctx.stroke();
+  // 大招是全场最重的键：就绪时给一圈很明显的朱光，还带呼吸
+  if(ready) btnGlow(b.x,b.y,b.r,SEAL,0.50+0.22*Math.sin(S.t*5.2));
+  paperBtn(b.x,b.y,b.r,{
+    seed:2.7,
+    ink:ready?SEAL:INK,
+    seal:SEAL,
+    alpha:ready?1:0.68,
+    lw:ready?2.4:1.6,
+    stampAlpha:ready?0.95:0.30
+  });
   // 冷却：外圈一段朱砂慢慢长回来
   if(S.ultCool>0){
     const k=1-S.ultCool/ULT_CD;
-    ctx.globalAlpha=0.55; ctx.strokeStyle=SEAL;
-    ctx.lineWidth=3; ctx.lineCap='round';
+    ctx.globalAlpha=0.62; ctx.strokeStyle=SEAL;
+    ctx.lineWidth=3.4; ctx.lineCap='round';
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r+5,-Math.PI/2,-Math.PI/2+6.2832*k); ctx.stroke();
+    // 冷却时整块压暗
+    ctx.globalAlpha=0.46; ctx.fillStyle='#3a352e';
+    inkCircle(b.x,b.y,b.r,2.7); ctx.fill();
   }
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.globalAlpha=ready?0.95:0.30;
+  ctx.globalAlpha=ready?0.98:0.34;
   ctx.fillStyle=ready?SEAL:INK;
-  ctx.font='14px "Songti SC","STSong",serif';
-  ctx.fillText('大招',b.x,b.y-8);
-  ctx.globalAlpha=ready?0.72:0.26;
+  ctx.font='15px "Songti SC","STSong",serif';
+  ctx.fillText('大招',b.x,b.y-9);
+  ctx.globalAlpha=ready?0.78:0.28;
   ctx.fillStyle=MID;
   ctx.font='10px "Songti SC","STSong",serif';
   const sub=S.ultCool>0?(S.ultCool.toFixed(1)+'s'):(S.ink<cost?(Math.round(cost)+'墨'):U.name);
-  ctx.fillText(sub,b.x,b.y+10);
+  ctx.fillText(sub,b.x,b.y+11);
   ctx.restore();
 }
 
@@ -1816,6 +2024,40 @@ function drawUltBtn(){
    以前只记了教学牌，左上血条底板（0.78 不透明度）会把人和字压到几乎看不见——
    教学第二步一边走一边点普攻，最容易撞上这个区域。 */
 const uiBlocks=[];
+/* 兽的三段连击：角色脚下三个点，走到哪一段亮到哪一段，第三段转朱砂并跳动。
+   放在脚下而不是按钮旁边——打起来眼睛盯的是角色，不是右下角。 */
+function drawBeastCombo(){
+  if(S.mode!=='play' || S.reward.open) return;
+  if(!(S.job && S.job.key==='shou')) return;
+  const n=BEAST.combo.steps.length;
+  const cur=(S.bcomboT>0)?S.bcombo:0;
+  if(cur===0 && S.bcomboT<=0) return;      // 没连起来就不占地方
+  const p=S.player;
+  // 放在脚下而不是头顶：头顶是飘字（伤害/裂帛/狂兽）的地盘，会打架
+  const gap=10, y0=p.y+p.r+13, x0=p.x-(n-1)*gap/2;
+  ctx.save();
+  for(let i=0;i<n;i++){
+    const last=(i===n-1);
+    const on=i<=cur;
+    const pulse=last&&cur===n-1?(0.55+0.45*Math.sin(S.t*9)):1;
+    ctx.beginPath();
+    ctx.arc(x0+i*gap,y0,last?4:3,0,6.2832);
+    if(on){
+      ctx.fillStyle=last?SEAL:INK;
+      ctx.globalAlpha=(last?0.9:0.72)*pulse; ctx.fill();
+    }else{
+      ctx.globalAlpha=0.5; ctx.strokeStyle=rgba(INK,0.5); ctx.lineWidth=1.1; ctx.stroke();
+    }
+  }
+  if(cur===n-1){
+    ctx.globalAlpha=0.95;
+    ctx.fillStyle=SEAL;
+    ctx.font='10px "Songti SC","STSong",serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('裂帛',p.x,y0+12);
+  }
+  ctx.restore();
+}
 function drawPlayerAboveUI(){
   if(S.mode!=='play' || S.reward.open) return;
   const P=S.player, pad=P.r+7;
@@ -1868,6 +2110,15 @@ function drawUI(){
   ctx.beginPath(); ctx.roundRect(bx,32,bl,7,3.5); ctx.fill();
   ctx.fillStyle=SEAL;
   ctx.beginPath(); ctx.roundRect(bx,32,Math.max(3,bl*(S.hp/S.maxHp)),7,3.5); ctx.fill();
+  // 残血：血条外面套一圈朱砂虚线。兽在这个血线以下会加伤，得让人看得见
+  if(S.job && S.job.key==='shou' && S.maxHp>0 && S.hp/S.maxHp<=BEAST.lowHp.below){
+    ctx.save();
+    ctx.globalAlpha=0.55+0.35*Math.sin(S.t*7);
+    ctx.strokeStyle=SEAL; ctx.lineWidth=1.4; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.roundRect(bx-3,29,bl+6,13,6); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
   ctx.fillStyle=rgba(MID,0.75); ctx.font='9px "Songti SC","STSong",serif';
   ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillText(S.maxHp,bx+bl+7,35);
@@ -1946,15 +2197,25 @@ function drawUI(){
   ctx.fillText(S.job.name+'·'+S.job.script+'　'+radCount()+'/'+S.job.slots,40,106);
   if(S.job && S.job.key==='shou'){
     const on=S.furyOn>0;
+    const bonus=Math.round(furyBonus()*100);
+    const hurt=S.maxHp>0 && S.hp/S.maxHp<=BEAST.lowHp.below;
     ctx.fillStyle=on?SEAL:rgba(INK,0.55);
     ctx.font=(on?'10px':'9px')+' "Songti SC","STSong",serif';
-    ctx.fillText(on?('狂兽 '+S.furyOn.toFixed(1)+'s · 嗜血')
-                   :('兽性 '+Math.round(S.fury)+'/100'),40,118);
+    const line=on?('狂兽 '+S.furyOn.toFixed(1)+'s · 伤害+'+bonus+'%')
+                  :('兽性 '+Math.round(S.fury)+'/100 · 伤害+'+bonus+'%');
+    ctx.fillText(line,40,118);
+    // 残血那截加伤原本只有血条上的虚线在暗示，数字上看不出来；
+    // 接在后面补一句，让「越残越凶」变成看得见的数
+    if(hurt){
+      ctx.fillStyle=SEAL;
+      ctx.fillText(' · 残血+'+Math.round(BEAST.lowHp.dmg*100)+'%',
+                   40+ctx.measureText(line).width,118);
+    }
     // 兽性细条：狂兽时是倒计时，平时是蓄积进度；一眼知道自己离爆发多远
     ctx.fillStyle=rgba(INK,0.10);
     ctx.beginPath(); ctx.roundRect(19,146,200,3,1.5); ctx.fill();
     ctx.fillStyle=on?SEAL:rgba(INK,0.55);
-    const fr=on?(S.furyOn/6):(S.fury/100);
+    const fr=on?(S.furyOn/BEAST.fury.dur):(S.fury/100);
     ctx.beginPath(); ctx.roundRect(19,146,Math.max(2,200*Math.max(0,fr)),3,1.5); ctx.fill();
   }else{
     // 共鸣：凑成了就写在下面，颜色用那味药的颜色
@@ -2045,31 +2306,63 @@ function drawUI(){
 
   const j=S.joy;
   ctx.save();
-  ctx.globalAlpha=0.28;
-  ctx.beginPath(); ctx.arc(j.bx,j.by,j.r,0,6.2832);
-  ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.stroke();
-  ctx.globalAlpha=0.42;
-  ctx.beginPath(); ctx.arc(j.bx+j.kx,j.by+j.ky,j.knob,0,6.2832);
-  ctx.fillStyle=INK; ctx.fill();
+  // 摇杆底座：半张纸，压在纸上像一枚石镇纸
+  ctx.globalAlpha=0.24;
+  ctx.fillStyle='#e6dfcd';
+  ctx.beginPath(); ctx.arc(j.bx,j.by,j.r,0,6.2832); ctx.fill();
+  ctx.globalAlpha=0.30;
+  ctx.strokeStyle=INK; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.arc(j.bx,j.by,j.r,0,6.2832); ctx.stroke();
+  ctx.globalAlpha=0.16;
+  ctx.strokeStyle='#8c877c'; ctx.lineWidth=0.9;
+  ctx.beginPath(); ctx.arc(j.bx,j.by,j.r*0.62,0,6.2832); ctx.stroke();
+  // 把手：一枚小墨珠，压在纸上有一道浅浅的影
+  ctx.globalAlpha=0.16; ctx.fillStyle='#3a352e';
+  ctx.beginPath(); ctx.ellipse(j.bx+j.kx+1.5,j.by+j.ky+2,j.knob*0.92,j.knob*0.86,0,0,6.2832); ctx.fill();
+  ctx.globalAlpha=0.62; ctx.fillStyle=INK;
+  ctx.beginPath(); ctx.arc(j.bx+j.kx,j.by+j.ky,j.knob,0,6.2832); ctx.fill();
+  ctx.globalAlpha=0.30; ctx.fillStyle='#f4f1e9';
+  ctx.beginPath(); ctx.arc(j.bx+j.kx-j.knob*0.30,j.by+j.ky-j.knob*0.34,j.knob*0.34,0,6.2832); ctx.fill();
   ctx.restore();
 
   const a=S.atkBtn;
   ctx.save();
-  // 半透明：只留一层淡淡的纸色和圈，战场从按钮底下透出来
-  ctx.globalAlpha=a.cool>0?0.10:0.20;
-  ctx.beginPath(); ctx.arc(a.x,a.y,a.r,0,6.2832);
-  ctx.fillStyle=PAPER; ctx.fill();
-  ctx.globalAlpha=a.cool>0?0.20:0.42;
-  ctx.beginPath(); ctx.arc(a.x,a.y,a.r,0,6.2832);
-  ctx.strokeStyle=INK; ctx.lineWidth=1.6; ctx.stroke();
-  ctx.globalAlpha=a.cool>0?0.30:0.72;
-  drawGlyph(S.zi.key,a.x,a.y-11,12,a.cool>0?MID:S.se.hex,2);
+  // 普攻是主力键：给最结实的一枚牌
+  if(a.cool<=0) btnGlow(a.x,a.y,a.r,S.se.hex,0.26+0.10*Math.sin(S.t*3.4));
+  paperBtn(a.x,a.y,a.r,{
+    seed:0.6,
+    ink:a.cool>0?'#6f6a61':INK,
+    seal:a.cool>0?'#9d968b':SEAL,
+    alpha:a.cool>0?0.90:1,
+    lw:a.cool>0?1.5:2.1,
+    stampAlpha:a.cool>0?0.30:0.88
+  });
+  // 冷却中：不是「整个键变灰」，而是「墨还没干透」——
+  // 纸面照旧，扇形按剩余冷却罩一层淡墨，读得出还差多少，又不会变成一块死灰。
+  if(a.cool>0){
+    const BASIC=BASIC_CD[S.zi.key]||BASIC_ATK.cd;
+    const k=clamp(1-a.cool/(BASIC/furyHaste()),0,1);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(a.x,a.y);
+    ctx.arc(a.x,a.y,a.r*0.96,-Math.PI/2,-Math.PI/2+6.2832*k);
+    ctx.closePath();
+    ctx.fillStyle='rgba(58,53,46,0.30)';
+    ctx.fill();
+    // 扇形前沿压一道淡墨边，像墨在纸上停住的那条线
+    ctx.strokeStyle='rgba(40,37,32,0.34)';
+    ctx.lineWidth=1.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha=a.cool>0?0.42:0.96;
+  drawGlyph(S.zi.key,a.x,a.y-11,13,a.cool>0?MID:S.se.hex,2.2);
   ctx.fillStyle=INK;
-  ctx.globalAlpha=a.cool>0?0.34:0.62;
+  ctx.globalAlpha=a.cool>0?0.40:0.80;
   ctx.font='12px "Songti SC","STSong",serif';
   ctx.textAlign='center'; ctx.textBaseline='middle';
   const lab='普攻';
-  ctx.fillText(lab,a.x,a.y+20);
+  ctx.fillText(lab,a.x,a.y+21);
   ctx.restore();
 
   // 操作图例：放在摇杆和控件区中间那条空当里，居中，两头都不压
@@ -2223,11 +2516,16 @@ function render(){
     ctx.translate(-W*0.5,-H*0.5);
   }
   if(S.shake>0.2) ctx.translate(rand(-S.shake,S.shake)*0.5,rand(-S.shake,S.shake)*0.5);
-  ctx.fillStyle=PAPER; ctx.fillRect(-20,-20,W+40,H+40);
-  // 纸：纤维、米字格、暗角、界栏都烤在这一张里
-  if(paperCv && paperCv.width===Math.round(W) && paperCv.height===Math.round(H)){
+  // ---- 从这里往下都是「世界坐标」：场地是 0..MW × 0..MH，镜头把它挪到屏幕上 ----
+  ctx.translate(-camX,-camY);
+  // 场地外的底：万一人被推到边上，屏幕边缘不能是透明的
+  ctx.fillStyle='#d8d0bd';
+  ctx.fillRect(camX-4,camY-4,W+8,H+8);
+  // 纸：纤维、米字格、暗角都烤在整张场地大小的纸上（比屏幕大，跟着镜头走）
+  if(paperCv && paperCv.width===Math.round(MW) && paperCv.height===Math.round(MH)){
     ctx.drawImage(paperCv,0,0);
   }
+  drawFieldBorder();
   for(const b of S.blots){
     ctx.globalAlpha=b.a;
     ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,6.2832);
@@ -2257,6 +2555,23 @@ function render(){
       for(let q=0;q<2;q++){
         flameAt(tr.x+(q?1:-1)*tr.r*0.22, tr.y+2, 7+3*fl);
       }
+    }else if(tr.type==='ink'){
+      /* 墨痕：命中/擦过的地方在纸上留一道淡墨。
+         水墨是「写」出来的，每一下都该留下痕迹——不然画面看着像贴图在动。 */
+      ctx.save();
+      ctx.globalAlpha=0.13*k;
+      ctx.fillStyle=tr.hex||INK;
+      ctx.beginPath();
+      ctx.ellipse(tr.x,tr.y,tr.r*(1+(1-k)*0.5),tr.r*0.72*(1+(1-k)*0.4),
+                  (tr.x*0.03+tr.y*0.017),0,6.2832);
+      ctx.fill();
+      // 边缘飞白：墨块边缘不是硬的，是纸吃进去的毛边
+      ctx.globalAlpha=0.08*k;
+      ctx.strokeStyle=tr.hex||INK; ctx.lineWidth=1.4;
+      ctx.beginPath();
+      ctx.ellipse(tr.x,tr.y,tr.r*(1+(1-k)*0.5)*1.12,tr.r*0.72*(1+(1-k)*0.4)*1.12,0,0,6.2832);
+      ctx.stroke();
+      ctx.restore();
     }else if(tr.type==='residue'){
       const rd=RADICALS[tr.rad]||RADICALS.huo;
       ctx.globalAlpha=0.12*k;
@@ -2756,10 +3071,36 @@ function render(){
   drawPlayer();
   drawInstinctOrbit();
   drawFuryAura();
+  drawBeastCombo();
   drawInstinctShots();
 
   for(const p of S.parts){
     const k=1-p.t/p.life;
+    if(p.splat){
+      /* 墨溅：命中处炸开的一小片点厾。
+         水墨画里「点厾」是点出来的，不是画出来的——所以这里用许多大小不一的墨点，
+         沿一个扁扇形往外散，越远越淡、越小。命中越重，点越多越大。 */
+      const sp=p.splat;
+      ctx.save();
+      ctx.translate(p.x,p.y);
+      ctx.rotate(sp.ang||0);
+      ctx.globalAlpha=k*sp.a;
+      ctx.fillStyle=sp.hex||INK;
+      for(let i=0;i<sp.n;i++){
+        // 每个点的位置是固定的（生成时算好），这里只随时间往外散
+        const q=sp.pts[i];
+        const d=q.d*(0.35+0.65*k);
+        const px=Math.cos(q.a)*d, py=Math.sin(q.a)*d*0.62;
+        ctx.globalAlpha=k*sp.a*(1-q.f*0.72);
+        const rr=q.r*(0.55+0.45*k);
+        ctx.beginPath();
+        // 不规则的墨点：稍微扁一点、边缘带一点毛
+        ctx.ellipse(px,py,rr,rr*0.78,q.a,0,6.2832);
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
     if(p.impact){
       // 命中爆芯：白色亮点 + 六道放射墨刺，重击更粗更长
       ctx.save();
@@ -2876,6 +3217,9 @@ function render(){
   }
   ctx.restore();
 
+  // 场地界栏画在屏幕层：它是「纸的边」，不该跟着镜头跑
+  drawPaperFrame();
+
   if(S.flash>0){
     ctx.save();
     ctx.globalAlpha=Math.min(0.15,S.flash*0.15);
@@ -2895,6 +3239,82 @@ function render(){
   // 再复位一次：任何绘制分支漏了 restore 都不会污染下一帧
   ctx.setTransform(DPR,0,0,DPR,0,0);
   ctx.globalAlpha=1;
+}
+
+/* 场地边界：一条「纸边」，不是墙。
+   只画在真正看得见的那几面上——人贴在场地左边时，界栏就在屏幕左边；
+   人在场地中间时，四面界栏都在屏幕外，不该画，画了就是凭空多出几道线。 */
+function drawFieldBorder(){
+  const bx0=EDGE, bx1=MW-EDGE, by0=EDGE, by1=MH-EDGE;
+  ctx.save();
+  ctx.lineCap='round';
+  // 界栏：外侧一道粗墨（这是「地图到头了」的信号），内侧一道细朱（像裱画的边）
+  const edge=(x0,y0,x1,y1)=>{
+    // 外墨：先描一条粗的，末端略收——像笔锋扫过
+    ctx.strokeStyle=rgba(INK,0.82); ctx.lineWidth=6;
+    ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+    ctx.strokeStyle=rgba(INK,0.34); ctx.lineWidth=10;
+    ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+    // 内朱：贴着墨线内侧一点点
+    const dx=(x1-x0), dy=(y1-y0), m=Math.hypot(dx,dy)||1;
+    const nx=-dy/m*4.2, ny=dx/m*4.2;
+    ctx.strokeStyle=rgba(SEAL,0.50); ctx.lineWidth=1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0+nx,y0+ny); ctx.lineTo(x1+nx,y1+ny); ctx.stroke();
+  };
+  const showL=camX<bx0, showR=camX+W>bx1, showT=camY<by0, showB=camY+H>by1;
+  // 场外：压一层淡墨，像纸压在石案上——「这边没有路了」
+  // 但左上角 HUD 那一块不能压暗，否则血条读数会变得看不清
+  const hudSafe=()=>{
+    const sl=insetPx('--sal');
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(camX-6,camY-6,W+12,H+12);
+    ctx.rect(12+sl,20,214,116);
+    ctx.clip('evenodd');
+    ctx.fillStyle='rgba(52,48,42,0.28)';
+    if(showL) ctx.fillRect(camX-6,camY-6,bx0-camX+6,H+12);
+    if(showR) ctx.fillRect(bx1,camY-6,camX+W-bx1+6,H+12);
+    if(showT) ctx.fillRect(camX-6,camY-6,W+12,by0-camY+6);
+    if(showB) ctx.fillRect(camX-6,by1,W+12,camY+H-by1+6);
+    ctx.restore();
+  };
+  hudSafe();
+  // 场外再压一层纸纹的横线，暗示「那边不是场地」
+  if(showL||showR||showT||showB){
+    ctx.strokeStyle='rgba(27,26,23,0.10)'; ctx.lineWidth=1;
+    ctx.beginPath();
+    if(showL){ ctx.moveTo(camX-6,camY); ctx.lineTo(bx0,camY); }
+    if(showR){ ctx.moveTo(bx1,camY); ctx.lineTo(camX+W+6,camY); }
+    ctx.stroke();
+  }
+  if(showL) edge(bx0,by0,bx0,by1);
+  if(showR) edge(bx1,by0,bx1,by1);
+  if(showT) edge(bx0,by0,bx1,by0);
+  if(showB) edge(bx0,by1,bx1,by1);
+  // 界栏上每隔一段压一枚小小的朱印，像骑缝章：告诉玩家「这里有框」
+  const seal=(x,y)=>{
+    ctx.save();
+    ctx.globalAlpha=0.55; ctx.fillStyle=SEAL;
+    ctx.translate(x,y); ctx.rotate(0.2);
+    ctx.fillRect(-3,-3,6,6);
+    ctx.restore();
+  };
+  if(showL){ for(let y=by0+70;y<by1-40;y+=190) seal(bx0,y); }
+  if(showR){ for(let y=by0+70;y<by1-40;y+=190) seal(bx1,y); }
+  if(showT){ for(let x=bx0+70;x<bx1-40;x+=190) seal(x,by0); }
+  if(showB){ for(let x=bx0+70;x<bx1-40;x+=190) seal(x,by1); }
+  ctx.restore();
+}
+
+/* 屏幕层的界栏：书页的内框，永远跟着屏幕，不跟着镜头 */
+function drawPaperFrame(){
+  ctx.save();
+  ctx.strokeStyle='rgba(27,26,23,0.16)'; ctx.lineWidth=1;
+  ctx.strokeRect(12.5,12.5,W-25,H-25);
+  ctx.strokeStyle='rgba(27,26,23,0.07)';
+  ctx.strokeRect(18.5,18.5,W-37,H-37);
+  ctx.restore();
 }
 
 /* 教学牌：顶上挂一张小签，写着「这一步做什么」。

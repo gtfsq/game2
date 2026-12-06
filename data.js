@@ -12,55 +12,45 @@ const ZI={
   /* —— 人 · 器 —— */
   sword:{key:'sword',name:'剑',radical:'刂',tag:'一去一回，来回削',
     desc:'甩一道剑气出去，再顺着原路削回来。回程更快更疼。适合贴脸来回拉。',
-    mode:'boomerang',range:0.50,stretch:0.88,speed:1250,backSpeed:1200,
-    dmgMul:1.35,wMul:1.05,costMul:0.90,off:30,
+    mode:'boomerang',range:0.50,stretch:0.88,speed:1250,backSpeed:1200,wMul:1.05,costMul:0.90,off:30,
     hp:1.00,spd:1.00,body:'中'},
   bow:{key:'bow',name:'弓',radical:'弓',tag:'射得远，箭痕留地上',
     desc:'箭射得远、飞得快，箭痕留在地上还会持续割人。多射几箭就织成一张网。',
-    mode:'arrow',range:0.95,stretch:1.60,speed:1950,
-    dmgMul:0.86,wMul:0.62,costMul:1.05,off:12,tip:1.8,
+    mode:'arrow',range:0.95,stretch:1.60,speed:1950,wMul:0.62,costMul:1.05,off:12,tip:1.8,
     hp:0.92,spd:1.06,body:'轻'},
   cannon:{key:'cannon',name:'炮',radical:'火',tag:'砸落点，炸一大片',
     desc:'往落点砸一颗炮弹，炸开一大片。飞得慢、装填慢，但范围最大。人多的时候最好用。',
-    mode:'cannon',range:0.56,stretch:1.00,speed:620,
-    dmgMul:1.25,wMul:1.55,costMul:1.55,off:26,
+    mode:'cannon',range:0.56,stretch:1.00,speed:620,wMul:1.55,costMul:1.55,off:26,
     hp:0.90,spd:0.94,body:'中'},
   array:{key:'array',name:'阵',radical:'阝',tag:'画个圈，圈内受制',
     desc:'在准星那点画个圈。圈里的敌人被往中间拽，还会持续掉血。适合堵路口。',
-    mode:'array',range:0.66,stretch:1.10,speed:0,
-    dmgMul:1.0,wMul:1.0,costMul:1.15,off:0,
+    mode:'array',range:0.66,stretch:1.10,speed:0,wMul:1.0,costMul:1.15,off:0,
     hp:0.84,spd:0.94,body:'薄'},
   /* —— 鬼 · 象 —— */
   thunder:{key:'thunder',name:'雷',radical:'雨',tag:'沿轨迹逐点落雷',
     desc:'自己不飞出去。你画的轨迹上，每一点依次落下一道雷，把一条线炸成一片。',
-    mode:'thunder',range:0.62,stretch:1.05,speed:0,
-    dmgMul:1.0,wMul:1.05,costMul:1.0,off:0,
+    mode:'thunder',range:0.62,stretch:1.05,speed:0,wMul:1.05,costMul:1.0,off:0,
     hp:0.80,spd:0.98,body:'薄'},
   wind:{key:'wind',name:'风',radical:'风',tag:'伤害低，主要推开',
     desc:'伤不重，主要是推。风沿轨迹刮出去，把路上的敌人一路推开，给自己腾地方。',
-    mode:'wind',range:0.82,stretch:1.30,speed:0,
-    dmgMul:0.88,wMul:0.55,costMul:0.95,off:8,
+    mode:'wind',range:0.82,stretch:1.30,speed:0,wMul:0.55,costMul:0.95,off:8,
     hp:0.88,spd:1.08,body:'轻'},
   hex:{key:'hex',name:'咒',radical:'口',tag:'挂上就传染',
     desc:'不靠打，靠挂。中咒的敌人一直掉血，死时炸开，还会把咒传给旁边的人。人越多越赚。',
-    mode:'hex',range:0.70,stretch:1.15,speed:0,
-    dmgMul:0.85,wMul:0.60,costMul:1.0,off:0,
+    mode:'hex',range:0.70,stretch:1.15,speed:0,wMul:0.60,costMul:1.0,off:0,
     hp:0.84,spd:1.00,body:'薄'},
   /* —— 兽 · 体 —— */
   claw:{key:'claw',name:'爪',radical:'爪',tag:'划爪痕，叠满裂帛',
     desc:'原地挥爪，沿轨迹留爪痕，还能把怪往痕上勾。同一只怪叠满三道痕就「裂帛」爆开；抓到东西才会跟进半步，位移只是续距离，输出全靠叠痕。',
-    mode:'claw',range:0.32,stretch:0.50,speed:0,
-    dmgMul:1.18,wMul:1.1,costMul:0.72,off:22,
+    mode:'claw',range:0.32,stretch:0.50,speed:0,wMul:1.1,costMul:0.72,off:22,
     hp:1.05,spd:1.04,body:'厚'},
   fang:{key:'fang',name:'牙',radical:'牙',tag:'扑出去咬，咬一口回一口血',
     desc:'整个人扑出去咬穿前路，路上撞到的都挂上噬咬。每次近战命中都回血，是兽的续航看家本领。',
-    mode:'fang',range:0.26,stretch:0.40,speed:0,
-    dmgMul:1.22,wMul:1.2,costMul:0.90,off:18,
+    mode:'fang',range:0.26,stretch:0.40,speed:0,wMul:1.2,costMul:0.90,off:18,
     hp:1.00,spd:1.10,body:'中'},
   horn:{key:'horn',name:'角',radical:'角',tag:'顶过去，撞飞撞晕一片',
     desc:'低头冲过去一顶，把身前的敌人整片撞飞、撞晕。顶完落点稳，适合开团和突围。',
-    mode:'horn',range:0.34,stretch:0.50,speed:0,
-    dmgMul:1.24,wMul:1.4,costMul:0.90,off:20,
+    mode:'horn',range:0.34,stretch:0.50,speed:0,wMul:1.4,costMul:0.90,off:20,
     hp:1.06,spd:0.92,body:'厚'}
 };
 const SE={
@@ -424,8 +414,8 @@ const INSTINCT_GAP={ren:2.6, gui:2.1, shou:1.5};
    不瞬移了。人站在原地挥爪，沿轨迹划出爪痕留在场上。
    四种「式」划出四种爪痕排列：直线三道平行痕、弧线交叉痕、波状折痕、环形围痕。
    同一只怪被多道爪痕扫到会「叠痕」，叠到 3 道触发裂帛——爆一圈并额外掉血。
-   想打爆发就贴着怪反复抓，把痕叠上去，而不是靠瞬移躲来躲去。 */
-const CLAW_STACK_MAX=3;
+   想打爆发就贴着怪反复抓，把痕叠上去，而不是靠瞬移躲来躲去。
+   叠满几层由 BEAST.tear.max 决定（在下面兽的配置里）。 */
 
 /* 射程：这里是唯一来源，式攻击和手绘都读它（ZI 里的 range 字段已不参与计算）
    p＝点一下，b＝蓄满。数值是屏宽的倍数 */
@@ -464,9 +454,9 @@ const BASE_HP=100;
 const CLAW_NOTE={line:'一线割穿 · 落到线尾',arc:'绕到侧面 · 伤害最高',wave:'三段连跳 · 越跳越重',ring:'原地转圈 · 四面都抓'};
 
 const ZONE_DEF={
-  sword :{tag:'留一道剑痕走廊', life:5.4,tick:0.30,pow:0.78},
-  bow   :{tag:'一片圆里持续落箭',life:5.0,tick:0.42,pow:0.52},
-  array :{tag:'围成一口井往里拉',life:5.6,tick:0.40,pow:0.30},
+  sword :{tag:'留一道剑痕走廊', life:5.4,tick:0.30,pow:0.43},
+  bow   :{tag:'一片圆里持续落箭',life:5.0,tick:0.42,pow:0.30},
+  array :{tag:'围成一口井往里拉',life:5.6,tick:0.40,pow:0.56},
   cannon:{tag:'架炮台自动索敌',  life:5.2,tick:0.80,pow:0}
 };
 
@@ -502,7 +492,15 @@ const BALANCE={
   rad:{scaleMin:0.68, scaleMax:1.45, mulMin:0.5, mulMax:2.0},
   array:{dmg:26},
   mine:{dmg:16},
-  ult:{inkPad:4},
+  /* 大招倍率：都以「一次普攻的基准伤害」为单位，量出来再定，
+     目标是十把字的大招打在同一只怪身上都落在 100 上下。
+     zonePow 在 ZONE_DEF.pow 里；这里放其余三套引擎的倍率。 */
+  ult:{
+    inkPad:4,
+    pounce:{claw:2.2, fang:4.05, horn:4.05},   // 兽：扑击/顶撞那一下
+    flurry:{base:1.15, step:0.37},             // 爪：四段十二道爪痕
+    mine:{thunder:1.6, wind:0.56, hex:2.27}    // 鬼：卦点阵每点的基础倍率
+  },
   slot:{
     top:{boomR:76, boomMul:0.45, shiRange:112, shiKnock:58, shiStun:0.45,
          guard:0.9, ink:14, haste:1.2, fireR:58, fireLife:1.9},
@@ -530,32 +528,99 @@ const BALANCE={
    act 是引擎里的分发标签，参数都在这里调，index.html 只按标签执行。 */
 const SKILL={
   /* —— 人 · 器：按轨迹发射，技能把式写成不同的招 —— */
-  sword :{s1:{name:'剑式', act:'swordByShi', cost:12, mul:1.20, note:'跟式变：波式小波、环式小环'},
+  sword :{s1:{name:'剑式', act:'swordByShi', cost:12, mul:2.50, note:'跟式变：波式小波、环式小环'},
           s2:{name:'蓄剑', act:'swordByShiBig', cost:24, mul:1.45, note:'跟式变：波式大波、环式小环＋大环'}},
-  bow   :{s1:{name:'连珠',   act:'volley', cost:14, count:3, mul:0.72, note:'一次三箭，沿轨迹铺开'},
-          s2:{name:'织网',   act:'net',    cost:28, mul:1.1, note:'蓄满射成一片箭痕网'}},
-  array :{s1:{name:'立界',   act:'zone',   cost:16, mul:1.0, note:'落点立一座持续伤阵'},
-          s2:{name:'三才',   act:'zoneBig', cost:30, mul:1.5, note:'蓄满放大成三重阵'}},
+  bow   :{s1:{name:'连珠',   act:'volley', cost:14, count:3, mul:0.54, note:'一次三箭，沿轨迹铺开'},
+          s2:{name:'织网',   act:'net',    cost:28, mul:0.90, note:'蓄满射成一片箭痕网'}},
+  array :{s1:{name:'立界',   act:'zone',   cost:16, mul:1.00, note:'落点立一座持续伤阵'},
+          s2:{name:'三才',   act:'zoneBig', cost:30, mul:0.90, note:'蓄满放大成三重阵'}},
   cannon:{s1:{name:'直射',   act:'cannon', cost:16, mul:1.0, note:'直线弹道，快速砸落点'},
           s2:{name:'连环炮', act:'cannonBig', cost:32, mul:1.3, note:'蓄满连发，弹幕覆盖'}},
   /* —— 鬼 · 象：法师，技能靠布点连爆，普攻低伤回墨 —— */
-  thunder:{s1:{name:'落雷',  act:'strike', cost:14, mul:1.0, note:'一条直线逐点落雷，清路'},
-          s2:{name:'雷狱',   act:'strikeBig', cost:30, mul:1.4, note:'蓄满环形雷阵，护体清场'}},
-  wind  :{s1:{name:'推风',  act:'gust',   cost:12, mul:0.8, note:'一道直线风廊把怪推开'},
-          s2:{name:'风眼',   act:'vortex', cost:26, mul:1.2, note:'蓄满环形风眼，卷住四周敌群'}},
-  hex   :{s1:{name:'咒缚',  act:'hex',    cost:14, mul:0.9, note:'直线咒线，挂咒持续掉血并传染'},
-          s2:{name:'百鬼',   act:'hexBig', cost:30, mul:1.3, note:'蓄满环形咒阵，四周全场感染'}},
+  thunder:{s1:{name:'落雷',  act:'strike', cost:14, mul:1.62, note:'一条直线逐点落雷，清路'},
+          s2:{name:'雷狱',   act:'strikeBig', cost:30, mul:2.66, note:'蓄满环形雷阵，护体清场'}},
+  wind  :{s1:{name:'推风',  act:'gust',   cost:12, mul:1.30, note:'一道直线风廊把怪推开'},
+          s2:{name:'风眼',   act:'vortex', cost:26, mul:1.95, note:'蓄满环形风眼，卷住四周敌群'}},
+  hex   :{s1:{name:'咒缚',  act:'hex',    cost:14, mul:0.89, note:'直线咒线，挂咒持续掉血并传染'},
+          s2:{name:'百鬼',   act:'hexBig', cost:30, mul:1.35, note:'蓄满环形咒阵，四周全场感染'}},
   /* —— 兽 · 体：技能含位移与范围，范围形状由式决定 —— */
-  claw  :{s1:{name:'扑爪',  act:'lunge',  cost:12, mul:1.2, note:'带位移扑上去，留下爪痕'},
-          s2:{name:'裂帛',  act:'clawBig', cost:26, mul:1.6, note:'蓄满多段爪痕，叠满爆发'}},
-  fang  :{s1:{name:'噬咬',  act:'bite',   cost:12, mul:1.25, note:'扑咬一口并回血'},
-          s2:{name:'吞月',   act:'biteBig', cost:28, mul:1.7, note:'蓄满巨口吞穿前路'}},
-  horn  :{s1:{name:'顶撞',  act:'ram',    cost:14, mul:1.2, note:'带位移顶飞一片'},
-          s2:{name:'崩山',   act:'ramBig', cost:30, mul:1.7, note:'蓄满裂地冲飞全场'}}
+  claw  :{s1:{name:'扑爪',  act:'clawDash',  cost:12, mul:0.89, note:'向前扑一段，撕开沿途（位移）'},
+          s2:{name:'裂帛',  act:'clawBurst', cost:26, mul:1.28, note:'原地多段爪痕，纯输出'}},
+  fang  :{s1:{name:'噬咬',  act:'bite',      cost:12, mul:2.50, note:'原地咬一口并回血'},
+          s2:{name:'钩魂',   act:'pull',      cost:28, mul:2.06, note:'把前方敌人拽到面前再咬（拉怪）'}},
+  horn  :{s1:{name:'顶撞',  act:'horn',      cost:14, mul:2.50, note:'原地扇形顶飞，不位移'},
+          s2:{name:'崩山',   act:'gather',    cost:30, mul:3.50, note:'把四周敌人吸到一处并眩晕（控制）'}}
 };
 
 /* 普攻：低伤、快、命中回墨——技能的资源底座 */
 const BASIC_ATK={mul:0.55, cd:0.30, inkOnHit:1.6};
+
+/* ================= 兽 · 贴身压制 =================
+   兽不是「血厚的近战」，是「越打越勇的野兽」：
+   · 三段连击——普攻不再是无脑连点，第三段是「裂帛」重击
+   · 兽性实时生效——不是攒满才有用，0→100 一路加伤加攻速，挨打掉一截
+   · 撞墙撞怪——顶飞的敌人撞到墙角或别的怪会二次受伤，玩家会主动去找墙
+   · 残血更凶——血越少打得越狠，鼓励残血反打
+   想调兽的手感只改这张表。 */
+const BEAST={
+  combo:{
+    window:0.85,                        // 连段窗口：这么久没再出手就断回第一段
+    steps:[
+      {mul:1.00, len:0.86, radius:26, hitstop:0.020, shake:3,  label:''},
+      {mul:1.05, len:1.00, radius:28, hitstop:0.032, shake:4,  label:''},
+      /* 第三段只有「角」把人顶飞——爪和牙是咬住不放，推远了反而打不着，
+         自己把自己 DPS 打没。knockZi 就是这条界线。 */
+      {mul:1.40, len:1.20, radius:34, hitstop:0.075, shake:8, label:'裂帛',
+       knock:64, knockZi:['horn'], stun:0.24, tear:2}
+    ]
+  },
+  fury:{
+    dmgPer:0.30,                        // 兽性 0→100，伤害线性 +30%
+    hastePer:0.22,                      // 攻速线性 +22%
+    gainHit:7,                          // 每次近战命中攒
+    gainBasic:9,                        // 普攻命中额外补（普攻是攒兽性的主力）
+    gainTear:6,                         // 触发一次裂帛额外攒
+    loseOnHurt:15,                      // 挨打掉一截：贴脸可以，白挨不行
+    onDmg:1.15, onHaste:1.10, dur:6.0   // 狂兽期间的额外加成与时长
+  },
+  lowHp:{below:0.30, dmg:0.25},         // 血低于 30% 时伤害再 +25%
+  slam:{
+    min:46,                             // 被推的距离超过这个才算「撞」
+    wall :{dmg:0.85, stun:0.55, shake:12},
+    enemy:{dmg:0.60, radius:74, stun:0.40, shake:9}
+  },
+  tear:{max:3, mul:1.5, stackMul:0.5}   // 撕裂：叠满三层爆一次；stackMul=叠层那一下按触发伤害的几成算
+};
+
+/* ================= 伤害基线（全表重算的唯一出处） =================
+   一次普攻打出的伤害就是这张表的 basic，已经含了「这把字本身偏强还是偏弱」。
+   技能伤害 = basic × 该招自己的 mul（SKILL 表里）；大招另算。
+   想整体调强弱只改这里，不要在逻辑里再乘系数。 */
+const DMG_TUNE={
+  /* 人 · 器：中远距离，普攻稳、技能吃位置 */
+  sword :{basic:18},
+  bow   :{basic:13},
+  array :{basic:18},
+  cannon:{basic:18},
+  /* 鬼 · 象：普攻只做单体点杀，刻意压低，靠技能与回墨吃饭 */
+  thunder:{basic:11},
+  wind  :{basic:10},
+  hex   :{basic:11},
+  /* 兽 · 体：短手贴身。普攻有三段连击，第三段 1.40 倍，
+     平均下来约 1.15 倍，所以这里的 basic 要比技能字低一档，
+     不然「连满一套」会变成白送 15% 输出。 */
+  claw  :{basic:11.5},
+  fang  :{basic:12},
+  horn  :{basic:13.5}
+};
+/* 普攻冷却：和 basic 一起决定每秒伤害，所以逐字给，不按模式套 */
+const BASIC_CD={
+  sword:0.34, bow:0.26, array:0.36, cannon:0.36,
+  thunder:0.34, wind:0.34, hex:0.36,
+  claw:0.26, fang:0.30, horn:0.30
+};
+/* 炮弹：普攻与技能走同一套引爆结算，只是倍率不同 */
+const CANNON_DMG={basic:1.0, s1:2.5, s2:3.5, ult:1.11};
 /* 技能耗墨倍率：调这个就能整体改技能耗墨，不用逐条改 SKILL */
 const SKILL_COST_MUL=1.5;
 
@@ -600,8 +665,14 @@ const ZI_HEX={
 
 /* 鬼技能范围：招一小，招二蓄力明显扩大 */
 const GUI_SKILL_RANGE={
-  line:{s1:{n:5, span:0.30, radius:56}, s2:{n:7, span:0.44, radius:72}},
-  ring:{s1:{n:8, r:0.12, radius:66}, s2:{n:12, r:0.30, radius:104}}
+  /* 直线：点按一排 3 发，蓄力两排各 3 发；环形：点按一圈 6 点，蓄力两圈 6+6 */
+  /* mul 是形态系数：直线一排/两排都在敌人身上排开，单点命中数多；
+     环形是四面八方各落一点，打单只时只压到一两点，所以每点补高一点，
+     蓄力两圈又会叠着压同一只，再收回来一点。 */
+  line:{s1:{rows:1, n:3, span:0.34, radius:54, mul:1.00},
+        s2:{rows:2, n:3, span:0.42, radius:60, gap:0.13, mul:1.00}},
+  ring:{s1:{rings:1, n:6, r:0.15, radius:74, mul:1.50},
+        s2:{rings:2, n:6, r:0.15, inner:0.09, radius:80, mul:0.85}}
 };
 
 /* 剑技能跟式变：波式两档（大波范围收窄），环式两档（蓄满小环＋大环） */
