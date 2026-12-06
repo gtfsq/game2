@@ -3785,6 +3785,11 @@ function rockPoly(k){
    以前每帧要重算 7 块石头的渐变 + 多边形 + 裁剪 + pattern 填充，光这一项就吃掉大半帧。 */
 let rockCv=null;
 function bakeRocks(){
+  /* 护栏：MW/MH 还是 0 就说明尺寸还没量过。
+     这是真机上「MW is not defined」的收尾——那次的直接原因是纹理 onload 抢在主脚本
+     之前跑（本地包图片瞬间命中），现在 MW 已经用 var 提前声明成 0，
+     这里再挡住「拿 0 去烤一张 2×2 山石图」，等 resize()/buildRocks() 再来烤。 */
+  if(!(MW>1)||!(MH>1)) return;
   const w=Math.max(2,Math.round(MW)), h=Math.max(2,Math.round(MH));
   if(!rockCv) rockCv=document.createElement('canvas');
   if(rockCv.width!==w || rockCv.height!==h){ rockCv.width=w; rockCv.height=h; }
@@ -3870,10 +3875,18 @@ const _pat={ink:null, stone:null};
     const im=new Image();
     im.onload=function(){
       TEX[key]=im; _pat[key]=null;
-      // 素材是异步到的：到货以后要把已经烤好的那两层重烤一遍，
-      // 否则开局第一帧烤的图里永远没有纹理。
-      if(key==='ink' && typeof buildPaper==='function') buildPaper();
-      if(key==='stone' && typeof bakeRocks==='function') bakeRocks();
+      /* 素材是异步到的：到货以后要把已经烤好的那两层重烤一遍，
+         否则开局第一帧烤的图里永远没有纹理。
+         ===== 必须包 try =====
+         这两个 onload 挂在 render.js **顶层**，图片又来自本地安装包、瞬间命中，
+         所以完全可能抢在主脚本执行之前触发。那时候 W/MW 还是 0（护栏会直接 return），
+         但万一以后有人把护栏去掉、或加了别的初始化依赖，这里就会抛一个
+         与「加载纹理」毫无关系的 ReferenceError，把整局卡在第一帧。
+         包一层 try，最坏情况也只是「这次没烤上」，下一关/下次 resize 会补。 */
+      try{
+        if(key==='ink' && typeof buildPaper==='function') buildPaper();
+        if(key==='stone' && typeof bakeRocks==='function') bakeRocks();
+      }catch(e){}
     };
     im.onerror=function(){ TEX[key]=null; };
     im.src=src;

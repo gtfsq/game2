@@ -286,6 +286,17 @@
    必须放在其它脚本之前：data.js / render.js 里任何一处启动期异常，
    以前的结果是「界面还在、但点什么都没反应」——因为脚本已经死在那一行，
    后面所有事件绑定都没执行。这个处理器的唯一职责，就是把那句话摆到屏幕上。 */
+/* ===== 尺寸变量必须在这里先声明 =====
+   下面 render.js / ui.js 是外部脚本，它们**加载期间**就可能触发回调：
+   loadTex() 在 render.js 顶层就给两张纹理挂了 onload，
+   而本地安装包里的图片是瞬间命中的——onload 完全可能抢在
+   主脚本执行 `let MW` 之前跑，于是 bakeRocks() 读 MW 就报
+   「MW is not defined」，整局卡在第一帧。
+   （旧 zip 没打包 assets，图片加载失败、onload 永不触发，所以这个坑一直没露出来。）
+   在这里用 var 提前声明，任何外部脚本任何时候读都是 0（0 = 还没量过尺寸），
+   配合 buildPaper/bakeRocks 里的 `>1` 护栏，就只会「这次先不烤」，不会抛错。
+   注意：主脚本里原来那几行 `let W/MW/camX` 必须删掉，否则 var 与 let 重复声明会直接语法错误。 */
+var W=0,H=0,DPR=1,MW=0,MH=0,camX=0,camY=0;
 window.__fatal=[];
 window.addEventListener('error',function(ev){
   var m=(ev&&ev.message)||'未知错误';
@@ -293,12 +304,19 @@ window.addEventListener('error',function(ev){
   window.__fatal.push(m+' @'+at);
   var b=document.getElementById('errBox');
   if(!b) return;
-  b.innerHTML='<b>脚本出错，游戏已停在这一行：</b>\n'+
+  b.innerHTML='<b>脚本出错（点一下可关闭）：</b>\n'+
     window.__fatal.join('\n')+'\n\n'+
     '机型 '+(navigator.userAgent||'').slice(0,90)+'\n'+
     '视口 '+(window.innerWidth||0)+'x'+(window.innerHeight||0)+
     '  DPR '+(window.devicePixelRatio||1);
   b.classList.add('on');
+  /* 这块浮层的职责是「让人看见原因」，不是「拦着人不让玩」。
+     有些错误其实游戏还在跑（比如一次性的纹理加载时序），
+     红条一直糊在屏幕上，反而比 bug 本身更像「游戏坏了」。
+     所以：点一下立刻关，6 秒后也自动收；再出新错误会重新弹。 */
+  clearTimeout(window.__errHideT);
+  window.__errHideT=setTimeout(function(){ b.classList.remove('on'); },6000);
+  b.onclick=function(){ b.classList.remove('on'); };
 });
 window.addEventListener('unhandledrejection',function(ev){
   window.__fatal.push('Promise: '+((ev&&ev.reason&&ev.reason.message)||ev.reason));
@@ -397,12 +415,12 @@ function rgba(hex,a){
   return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+clamp(a,0,1).toFixed(3)+')';
 }
 
-let W=0,H=0,DPR=1;
+/* W/H/DPR/MW/MH/camX/camY 已经在最前面那个 <script> 里用 var 声明过了
+   （外部脚本 render.js 的纹理 onload 可能比这里更早跑到）。
+   这里不要再写 let —— var 与 let 重复声明同一个全局名会直接语法错误。 */
 /* 场地比屏幕大：W/H 是「看得见的那一块」，MW/MH 是「走得开的那一整张纸」。
    所有世界坐标（玩家、敌人、刀光、落点）都在 0..MW / 0..MH 里；UI 仍然按 W/H 排。
    两个名字分开是有意的：写代码时看到 MW 就知道那是场地，看到 W 就是屏幕。 */
-let MW=0,MH=0;
-let camX=0, camY=0;              // 镜头左上角在世界里的位置
 const VIEW={k:0.94, lag:0.16};   // k=场地相对屏幕放大几成；lag=跟随缓动（越小越跟手）
 const EDGE=34;                   // 纸边宽度：界栏离场地边缘多远，也是人和怪被挡住的线
 function camMaxX(){ return Math.max(0,MW-W); }
@@ -435,6 +453,9 @@ let _lastW=0,_lastH=0;
    每帧画噪点太贵，所以按尺寸预渲染一次，之后整张 drawImage 上去。 */
 let paperCv=null;
 function buildPaper(){
+  /* 护栏：MW/MH 还是 0 就说明尺寸还没量过（纹理 onload 可能抢在主脚本之前跑）。
+     这时候烤出来的是 2×2 的空图，不如先不烤——resize() 里会再调一次。 */
+  if(!(MW>1)||!(MH>1)) return;
   const w=Math.max(2,Math.round(MW)), h=Math.max(2,Math.round(MH));
   if(!paperCv) paperCv=document.createElement('canvas');
   paperCv.width=w; paperCv.height=h;
