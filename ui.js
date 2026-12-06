@@ -118,7 +118,8 @@ function comboLine(sv){
   return (S.menuMsg?('<b style="color:#b23a2f">'+S.menuMsg+'</b>　'):'')+
     (st?('第 '+st.no+' 关 · '+st.title):'自由练习')+
     '　色 '+S.se.name+'　成就 '+achN+'/'+ACH.length+'　累计破敌 '+sv.kills+
-    '<br>点＝普攻（命中回墨，0.16 秒一次）　按住＝蓄力：破式 6墨·伤害×1.4／必杀 20墨·大形态　<b style="color:#b23a2f">大招键＝专属大招（'+Math.round(ultCost())+'墨 / '+ULT_CD+'秒）</b>';
+    '<br>点＝普攻（命中回墨，0.16 秒一次）　按住＝蓄力：破式 6墨·伤害×1.4／必杀 20墨·大形态'+
+    '<br>技能键＝短按招一 / 长按蓄力放招二　换＝短按换式 / 长按换字　<b style="color:#b23a2f">大招键＝专属大招（'+Math.round(ultCost())+'墨 / '+ULT_CD+'秒）</b>';
 }
 
 function buildMenu(){

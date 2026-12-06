@@ -124,11 +124,11 @@ const JOB={
     tag:'最稳 · 好上手',
     desc:'普通人，血 100，最稳当。能装 3 个部首，随时换；每过一关回 16% 血。用剑、弓、阵、炮。本能「盖印」：部首附在身侧，隔一会朝最近的怪盖一枚方印，不必你出手也会自己炸。',
     rule:'血 100　3 格部首　过关回 16% 血　本能·盖印'},
-  gui:{key:'gui',name:'鬼',script:'篆',hp:84,slots:4,radMul:1.20,drain:0.10,lock:false,
+  gui:{key:'gui',name:'鬼',script:'篆',hp:84,slots:4,radMul:1.20,drain:0.07,lock:false,
     zi:['thunder','wind','hex'],
     tag:'脆 · 但很强',
-    desc:'血最少（84），还一直掉血；换来 4 格部首、效果强两成，每杀一个敌人回 3% 血。用雷、风、咒。本能「游魂」：部首化成两缕游魂，自动分头飘向两只怪落点炸开。',
-    rule:'血 84　4 格部首强两成　杀敌回 3% 血　本能·游魂'},
+    desc:'血最少（84），战斗中一直掉血；换来 4 格部首、效果强两成，每杀一个敌人回 4.5% 血。用雷、风、咒。本能「游魂」：部首化成两缕游魂，自动分头飘向两只怪落点炸开。',
+    rule:'血 84　4 格部首强两成　杀敌回 4.5% 血　本能·游魂'},
   shou:{key:'shou',name:'兽',script:'甲骨',hp:116,slots:3,radMul:1.35,drain:0,lock:true,
     zi:['claw','fang','horn'],
     tag:'越打越勇 · 贴身缠斗',
@@ -195,6 +195,17 @@ const FULL_COST=20;           // 蓄满的必杀墨耗
 const FIELD_MODE={thunder:1,wind:1,array:1,hex:1,guard:1};
 /* 换一把字要付的墨：不贵，但足够让你在「要不要现在换」上犹豫一下 */
 const SWITCH_INK=4;
+/* ===== 人 · 换字连携 =====
+   人的定位是「均衡」，但均衡不等于没有特点：他的特点是**换字本身是一种打法**。
+   换完字的 window 秒内，第一次技能多吃 mul 倍，并且顺手补一记新字的起手
+   （＝该字普攻的第一段，free 出手，不耗墨）。
+   这样「换字」就不再只是花 4 墨换把武器，而是一个可以主动去卡的节奏点。
+   只对人开放：鬼靠布点、兽靠贴身，他们的节奏在别处。 */
+const LINK={
+  window:3.0,     // 换字后的有效窗口（秒）
+  mul:1.40,       // 窗口内第一次技能的伤害倍率
+  open:true       // 是否补一记新字起手
+};
 /* 被动回墨速度（每秒）。主要回墨靠命中/击杀，这里只给底汤。
    平衡：站着不动也能慢慢回（永远有普攻可打），但连续命中不再像开闸一样暴涨；
    墨少于 25 时回得更快，保证「没墨 → 被打 → 缓过来」这段交互不会卡死。
@@ -209,17 +220,20 @@ const INK_HIT_GAP=0.16;
 
 /* 敌人＝写坏的字。名字是「病名」，glyph 是要画在身上的那个残字：
    卒=缺笔、甲=叠笔、雀=飞白、鼓=破音、药=补笔、石=碑砚、影=重影。
-   剪影保留（攻击预警/朝向照旧可读），再叠一个病字，主题和易读性两头都占。 */
+   剪影保留（攻击预警/朝向照旧可读），再叠一个病字，主题和易读性两头都占。
+   spd 是相对本关 sp0 的倍率。基准：玩家移动是 250px/s（见 update 里的摇杆），
+   所以「卒」在第八关跑到 166px/s（约玩家的 0.66）才对得上手感；
+   以前 sp0 只有 44～84，怪连玩家的五分之一都不到，追不上也找不到。 */
 const ETYPE={
   zu:{name:'缺笔',glyph:'卒',hp:1.00,spd:1.00,r:22,dmg:10,wind:0.55,rec:0.90,knock:1.00},
-  jia:{name:'叠笔',glyph:'甲',hp:1.70,spd:0.56,r:32,dmg:17,wind:0.90,rec:1.20,knock:0.30},
-  que:{name:'飞白',glyph:'雀',hp:0.55,spd:1.25,r:16,dmg:8, wind:0.42,rec:0.70,knock:1.40},
-  gu:{name:'破音',glyph:'鼓',hp:0.85,spd:0.72,r:20,dmg:9, wind:0.95,rec:1.10,knock:1.00},
-  yao:{name:'补笔',glyph:'药',hp:0.50,spd:0.86,r:18,dmg:0, wind:0.60,rec:1.00,knock:1.30,heal:0.09},
+  jia:{name:'叠笔',glyph:'甲',hp:1.70,spd:0.62,r:32,dmg:17,wind:0.90,rec:1.20,knock:0.30},
+  que:{name:'飞白',glyph:'雀',hp:0.55,spd:1.22,r:16,dmg:8, wind:0.42,rec:0.70,knock:1.40},
+  gu:{name:'破音',glyph:'鼓',hp:0.85,spd:0.76,r:20,dmg:9, wind:0.95,rec:1.10,knock:1.00},
+  yao:{name:'补笔',glyph:'药',hp:0.50,spd:0.90,r:18,dmg:0, wind:0.60,rec:1.00,knock:1.30,heal:0.09},
   /* 石：极厚极慢，推不动，绕开比硬凿划算 */
-  shi:{name:'碑砚',glyph:'石',hp:2.30,spd:0.38,r:34,dmg:21,wind:1.18,rec:1.32,knock:0.08},
+  shi:{name:'碑砚',glyph:'石',hp:2.30,spd:0.46,r:34,dmg:21,wind:1.18,rec:1.32,knock:0.08},
   /* 影：最薄最快，一闪就到跟前，但一碰就散 */
-  ying:{name:'重影',glyph:'影',hp:0.38,spd:1.66,r:15,dmg:7, wind:0.32,rec:0.50,knock:1.75},
+  ying:{name:'重影',glyph:'影',hp:0.38,spd:1.38,r:15,dmg:7, wind:0.32,rec:0.50,knock:1.75},
   /* 桩：教学关的靶子。不会动，不会打人，也打不死——只用来练手 */
   zhuang:{name:'桩',hp:9999,spd:0,r:24,dmg:0,wind:0.6,rec:1.0,knock:0.12}
 };
@@ -254,39 +268,39 @@ const WAVES=[
    这样第 8 关的第 1 波也不会比第 1 关的第 3 波更软。
    boss 是关底，bossN 是立几座碑。 */
 const STAGE_DEF=[
-  {no:1, title:'立 楷', type:'试笔', job:'ren', zi:['sword'], hp0:62, sp0:44,
+  {no:1, title:'立 楷', type:'试笔', job:'ren', zi:['sword'], hp0:62, sp0:100,
    waves:[['zu','zu','zu'],['zu','zu','zu','que'],['zu','zu','que','que']],
    ink:'#3b3833', sub:'器 · 循迹', tip:'一条直线，一道剑气。先把线画到人身上。'},
 
-  {no:2, title:'立 楷 · 疾', type:'征伐', job:'ren', zi:['sword','bow','array','cannon'], hp0:84, sp0:52,
+  {no:2, title:'立 楷 · 疾', type:'征伐', job:'ren', zi:['sword','bow','array','cannon'], hp0:84, sp0:112,
    waves:[['zu','zu','que','que'],['zu','zu','jia','que'],
           ['zu','jia','jia','que','que'],['jia','jia','que','que','gu']],
    ink:'#55504a', sub:'器 · 循迹', tip:'箭过留痕。多射几箭，地上就是一张网。'},
 
-  {no:3, title:'走 篆', type:'试笔', job:'gui', zi:['thunder'], hp0:104, sp0:58,
+  {no:3, title:'走 篆', type:'试笔', job:'gui', zi:['thunder'], hp0:104, sp0:120,
    waves:[['zu','zu','que','gu'],['zu','jia','que','gu'],['jia','jia','que','gu','yao']],
    ink:'#4a463f', sub:'象 · 布点', tip:'不飞也不动。在线上放下几个点，每一点各炸一圈。'},
 
-  {no:4, title:'走 篆 · 蚀', type:'守碑', job:'gui', zi:['thunder','wind','hex'], hp0:122, sp0:63,
+  {no:4, title:'走 篆 · 蚀', type:'守碑', job:'gui', zi:['thunder','wind','hex'], hp0:122, sp0:128,
    waves:[['zu','zu','jia','gu'],['zu','jia','que','que','gu'],
           ['jia','jia','gu','gu','yao'],['zu','jia','que','gu','gu']],
    ink:'#4a463f', sub:'象 · 布点', tip:'碑不会动，但它刻下的笔画会伤人。别站在墨上。'},
 
-  {no:5, title:'刻 骨 · 裂', type:'试笔', job:'shou', zi:['claw'], hp0:134, sp0:68,
+  {no:5, title:'刻 骨 · 裂', type:'试笔', job:'shou', zi:['claw'], hp0:134, sp0:136,
    waves:[['zu','jia','shi'],['jia','jia','shi','que'],['jia','shi','shi','gu']],
    ink:'#57463e', sub:'体 · 现身', tip:'兽不是飞出去的，是闪过去的。轨迹就是你的脚。'},
 
-  {no:6, title:'刻 骨 · 崩', type:'守碑', job:'shou', zi:['claw','fang','horn'], hp0:150, sp0:72,
+  {no:6, title:'刻 骨 · 崩', type:'守碑', job:'shou', zi:['claw','fang','horn'], hp0:150, sp0:144,
    waves:[['ying','ying','jia','que'],['jia','jia','shi','ying'],
           ['ying','jia','shi','gu','gu'],['jia','jia','shi','que','que']],
    ink:'#3b3833', sub:'体 · 现身', tip:'石推不动，影追不上。挑一个先解决。'},
 
-  {no:7, title:'合 流', type:'混战', job:'ren', zi:['sword','bow','array','cannon'], hp0:158, sp0:78,
+  {no:7, title:'合 流', type:'混战', job:'ren', zi:['sword','bow','array','cannon'], hp0:158, sp0:154,
    waves:[['zu','que','jia','shi'],['ying','jia','gu','yao'],['jia','jia','shi','que'],
           ['ying','ying','que','que','gu'],['jia','shi','ying','gu']],
    ink:'#6b3b32', sub:'器 · 循迹', tip:'什么都有。哪一把字先上，你自己定。'},
 
-  {no:8, title:'墨 尽', type:'终局', job:'shou', zi:['claw','fang','horn'], hp0:184, sp0:84,
+  {no:8, title:'墨 尽', type:'终局', job:'shou', zi:['claw','fang','horn'], hp0:184, sp0:166,
    waves:[['jia','jia','shi','ying'],['ying','ying','jia','gu'],
           ['shi','shi','jia','jia'],['jia','ying','ying','gu','gu'],
           ['shi','jia','jia','ying','que']],
@@ -299,7 +313,7 @@ const FREE_STAGE=STAGE_DEF.length;   // 菜单里的「自由练习」：九波�
    这样八关的序号、解锁链、存档、成就全都不用动，只在 stageOf 里认一下 -1。 */
 const TUT_STAGE={
   no:0, title:'序 · 执 笔', type:'教学', job:'ren', zi:['sword'],
-  hp0:44, sp0:40, ink:'#211f1d', sub:'器 · 循迹',
+  hp0:44, sp0:92, ink:'#211f1d', sub:'器 · 循迹',
   waves:[['zhuang'],['zu','zu','que']],
   tip:'走、打、换、必杀——四件事学会，后面八关就都能打了。'
 };
@@ -429,8 +443,11 @@ const REACH={
   thunder:{p:0.30,b:0.52},
   wind: {p:0.34,b:0.56},
   hex:  {p:0.32,b:0.54},
-  /* 兽这三把是短手，距离最难掐：射程放宽一档，少一点「差一点点」 */
-  claw: {p:0.38,b:0.56},
+  /* 兽这三把是短手，距离最难掐。
+     claw 尤其要短：它是「贴脸划」，够得太远就变成隔着半个屏抓人，
+     既不像爪，也让另外两把（牙/角）失去「推进」的意义。
+     爪最短、牙中、角略长——长度本身就是三把字的分工。 */
+  claw: {p:0.20,b:0.28},
   fang: {p:0.30,b:0.46},
   horn: {p:0.30,b:0.46}
 };
@@ -457,7 +474,8 @@ const ZONE_DEF={
   sword :{tag:'留一道剑痕走廊', life:5.4,tick:0.30,pow:0.43},
   bow   :{tag:'一片圆里持续落箭',life:5.0,tick:0.42,pow:0.30},
   array :{tag:'围成一口井往里拉',life:5.6,tick:0.40,pow:0.56},
-  cannon:{tag:'架炮台自动索敌',  life:5.2,tick:0.80,pow:0}
+  /* far：没有锁定目标时，炮弹先朝前方这么远的地方试射 */
+  cannon:{tag:'架炮台自动索敌',  life:5.2,tick:0.80,pow:0,far:84}
 };
 
 const ULT_COST=65, ULT_CD=6.0;
@@ -485,9 +503,12 @@ const BALANCE={
     knockDist:22, knockStun:0.22,
     popGate:1.1, floatLife:0.85
   },
+  /* 鬼的收支：掉血只在「场上有活怪」时才结算（奖励界面与波间空档不扣），
+     速度也降了一档；杀敌回血提上来，于是「越杀越稳」才成立。
+     drain 是每格部首每秒的掉血量，挂在 JOB.gui.drain。 */
   ink:{
     hitBase:1.0, hitMuBase:1.6, hitMuScale:4.0,
-    kill:5, guiKillHealPct:0.03, guiKillHealMin:1
+    kill:5, guiKillHealPct:0.045, guiKillHealMin:2
   },
   rad:{scaleMin:0.68, scaleMax:1.45, mulMin:0.5, mulMax:2.0},
   array:{dmg:26},
@@ -544,8 +565,8 @@ const SKILL={
   hex   :{s1:{name:'咒缚',  act:'hex',    cost:14, mul:0.89, note:'直线咒线，挂咒持续掉血并传染'},
           s2:{name:'百鬼',   act:'hexBig', cost:30, mul:1.35, note:'蓄满环形咒阵，四周全场感染'}},
   /* —— 兽 · 体：技能含位移与范围，范围形状由式决定 —— */
-  claw  :{s1:{name:'扑爪',  act:'clawDash',  cost:12, mul:0.89, note:'向前扑一段，撕开沿途（位移）'},
-          s2:{name:'裂帛',  act:'clawBurst', cost:26, mul:1.28, note:'原地多段爪痕，纯输出'}},
+  claw  :{s1:{name:'扑爪',  act:'clawDash',  cost:12, mul:0.78, note:'向前扑一段，撕开沿途（位移）'},
+          s2:{name:'裂帛',  act:'clawBurst', cost:26, mul:1.05, note:'原地多段爪痕，纯输出'}},
   fang  :{s1:{name:'噬咬',  act:'bite',      cost:12, mul:2.50, note:'原地咬一口并回血'},
           s2:{name:'钩魂',   act:'pull',      cost:28, mul:2.06, note:'把前方敌人拽到面前再咬（拉怪）'}},
   horn  :{s1:{name:'顶撞',  act:'horn',      cost:14, mul:2.50, note:'原地扇形顶飞，不位移'},
@@ -566,11 +587,11 @@ const BEAST={
   combo:{
     window:0.85,                        // 连段窗口：这么久没再出手就断回第一段
     steps:[
-      {mul:1.00, len:0.86, radius:26, hitstop:0.020, shake:3,  label:''},
-      {mul:1.05, len:1.00, radius:28, hitstop:0.032, shake:4,  label:''},
+      {mul:0.96, len:0.86, radius:26, hitstop:0.020, shake:3,  label:''},
+      {mul:1.00, len:1.00, radius:28, hitstop:0.032, shake:4,  label:''},
       /* 第三段只有「角」把人顶飞——爪和牙是咬住不放，推远了反而打不着，
          自己把自己 DPS 打没。knockZi 就是这条界线。 */
-      {mul:1.40, len:1.20, radius:34, hitstop:0.075, shake:8, label:'裂帛',
+      {mul:1.30, len:1.20, radius:34, hitstop:0.075, shake:8, label:'裂帛',
        knock:64, knockZi:['horn'], stun:0.24, tear:2}
     ]
   },
@@ -580,7 +601,9 @@ const BEAST={
     gainHit:7,                          // 每次近战命中攒
     gainBasic:9,                        // 普攻命中额外补（普攻是攒兽性的主力）
     gainTear:6,                         // 触发一次裂帛额外攒
-    loseOnHurt:15,                      // 挨打掉一截：贴脸可以，白挨不行
+    /* 挨打只扣一小截：贴脸可以，白挨不行——但别让新手被一巴掌打回原形。
+       真正的衰减出口是「长时间不命中」（见 update 里的 2.2 秒规则）。 */
+    loseOnHurt:6,
     onDmg:1.15, onHaste:1.10, dur:6.0   // 狂兽期间的额外加成与时长
   },
   lowHp:{below:0.30, dmg:0.25},         // 血低于 30% 时伤害再 +25%
@@ -606,10 +629,11 @@ const DMG_TUNE={
   thunder:{basic:11},
   wind  :{basic:10},
   hex   :{basic:11},
-  /* 兽 · 体：短手贴身。普攻有三段连击，第三段 1.40 倍，
-     平均下来约 1.15 倍，所以这里的 basic 要比技能字低一档，
-     不然「连满一套」会变成白送 15% 输出。 */
-  claw  :{basic:11.5},
+  /* 兽 · 体：短手贴身。普攻有三段连击，第三段 1.30 倍，
+     平均下来约 1.09 倍，所以这里的 basic 要比技能字低一档，
+     不然「连满一套」会变成白送输出。
+     爪是主输出，再低一档——它的强来自「叠痕裂帛」的爆发，不是每一下都疼。 */
+  claw  :{basic:8.6},
   fang  :{basic:12},
   horn  :{basic:13.5}
 };
@@ -623,6 +647,34 @@ const BASIC_CD={
 const CANNON_DMG={basic:1.0, s1:2.5, s2:3.5, ult:1.11};
 /* 技能耗墨倍率：调这个就能整体改技能耗墨，不用逐条改 SKILL */
 const SKILL_COST_MUL=1.5;
+
+/* 雷劈的演出参数：闪电活多久、多粗、白闪多亮。
+   单独抽出来，是因为「像不像雷」全靠这几个数——改手感不必翻渲染代码。 */
+const BOLT_FX={
+  life:0.46,        // 闪电存在时长（秒）。太短看不见，太长糊住画面
+  core:2.6,         // 白芯线宽
+  ink:6.4,          // 墨描边线宽
+  glow:9,           // 色晕线宽
+  halo:22,          // 最外层淡晕线宽
+  flash:0.30,       // 落雷瞬间的全屏白闪强度
+  shake:7,          // 每道雷的震屏
+  forks:3           // 主雷上的分叉数
+};
+
+/* ================= 地形（山石） =================
+   以前山石只是背景上的一道皴，人能直接穿过去——「地形」是假的：
+   看着像山，走进去什么都不挡。现在每关真生成一组圆形山石，
+   挡玩家也挡怪，绕开出生点，石与石之间留一条走得过去的缝。
+   想让场地更空就减 count、想更挤就加 count。 */
+const TERRAIN={
+  count:{min:6,max:9},   // 每关山石数量
+  r:{min:40,max:86},     // 半径
+  margin:120,            // 离纸边至少这么远（贴着界栏会挡住出入口）
+  safeSpawn:210,         // 出生点周围净空，开局不会被石头卡住
+  gap:34,                // 石与石之间的最小缝（两个半径之外再留这么多）
+  soft:12,               // 碰撞外扩：人贴上去有一点「厚」，不会嵌进石头里
+  tries:160              // 摆放尝试次数上限（摆不下就少放几块）
+};
 
 /* 技能键：短按＝招一，长按蓄满＝招二 */
 const SKILL_KEY={holdAt:0.42, r:34, blades:{inner:{n:8, gap:10}, outer:{n:8, gap:26}}};
@@ -638,19 +690,55 @@ const CANNON_TRAJ={
   ring:{mode:'orbit',   arc:0,   waves:4, self:'guard',   note:'环绕散射 · 自身护体'}
 };
 
-/* 大招范围预告：放招前在地面画出实际覆盖范围。
-   shape 决定圈的形状，r 是半径（屏宽倍数），grow 是演出里圈涨到多大的倍率。 */
-const ULT_RANGE={
-  sword :{shape:'fan',   r:0.38, arc:0.6,  grow:1.0},   // 剑：前方320长廊
-  bow   :{shape:'circle',r:0.27, arc:0,    grow:1.0},   // 弓：前方230落点圆
-  array :{shape:'circle',r:0.15, arc:0,    grow:1.0},   // 阵：自身一口井
-  cannon:{shape:'circle',r:0.16, arc:0,    grow:1.0},   // 炮：近处炮台
-  thunder:{shape:'fan',  r:0.42, arc:1.35, grow:1.0},   // 雷：七点扇形带，范围最大
-  wind  :{shape:'fan',   r:0.34, arc:1.0,  grow:1.0},   // 风：前方点阵
-  hex   :{shape:'fan',   r:0.36, arc:1.1,  grow:1.0},   // 咒：前方点阵
-  claw  :{shape:'circle',r:0.22, arc:0,    grow:1.0},   // 爪：近身聚怪
-  fang  :{shape:'line',  r:0.32, arc:0,    grow:1.0},   // 牙：直线扑击
-  horn  :{shape:'fan',   r:0.30, arc:0.9,  grow:1.0}    // 角：前顶扇形
+/* ================= 大招几何：判定和预告共用这一份 =================
+   以前这里是一张手写的「一圈半径」，跟 index.html 里真正算伤害的数值各写各的，
+   于是「看到的圈」和「真打到的地」对不上：
+     · 剑  判定是 320×68 的走廊，预告却画成半径 410 的扇；
+     · 弓  箭雨只撒 130，预告画成 292 的圆，圆心还在脚下（实际落点在身前 230）；
+     · 爪  判定是身前 348 长、±20 宽的窄带，预告画成一个圆；
+     · 牙/角 冲 420/280 并沿路扫掠 120 宽，预告只画到近前一小段；
+     · 雷/咒 是沿朝向斜插的点阵，预告却是一个大扇。
+   现在这里只写「判定用的几何」，伤害结算（makeZone / makeMines /
+   startClawFlurry / startPounce）和地面预告（drawUltRangeTell）都从它算，
+   要调范围只改这一张表。
+
+   shape 决定预告怎么画，也说明这招是什么形状：
+     corridor 走廊    spot 落点圆    ring 自身圆    turret 炮台
+     nodes    点阵    capsule 冲撞带（带末段爆圈）
+   reachW / reachKey：爪的长度跟着 REACH 走，字变长变短它一起变。 */
+const ULT_GEO={
+  /* 走廊＝「一条线段 + 半径 halfW」的扫掠。sweepPts 判的是点到线段的距离，
+     所以两头各带一个半圆，长度其实是 reach+2×halfW。预告也照这个形状画，
+     以前从脚下起画（少一个起点半圆），背后贴着的人会白挨一下。 */
+  sword :{shape:'corridor', reach:320, halfW:34},
+  /* 弓：r 是「画在地上的圈」，也是「真会掉血的圈」。
+     每支箭落地炸开 burst，所以箭头只许落在 land 以内——
+     land + burst = 96 = r(88) + 怪物半个身子(8)，
+     于是圈里每一个点都一定在某支箭的爆炸范围里：圈里必中、圈外必不中。
+     以前箭撒满 r、箭尾再炸出去 38px：圈外一圈人误伤，圈里靠边的格子反而没箭头。
+     半径和箭数是绑死的：每 0.42 秒 3 支、共 5 秒 ≈ 36 支，铺满 land 刚好；
+     要把圈画大，得同时加 updateZones 里每 tick 的支数（perTick）。 */
+  bow   :{shape:'spot',     at:230, r:88, land:52, burst:38, pad:0, perTick:5},
+  array :{shape:'ring',     r:175},
+  cannon:{shape:'turret',   r:26,  at:285},          // at＝没有锁定目标时陨弹落点
+  /* 鬼的点阵有两个半径，必须分开写：
+     r    = 真正会掉血的范围（雷是落雷的 62，风是风眼的 1.6 倍，咒是符圈）
+     core = 踩上去才算「中」的那一圈（雷要踩到 56 才引雷）
+     以前只写一个 56/86/58，画出来的圈比真打到的范围小一大截。 */
+  thunder:{shape:'nodes', n:7, spread:0.30, d0:110, step:92, alt:46,  r:62,  core:56, chain:170},
+  /* 风眼有两个圈，也要分开写：
+     r     = 每 0.4 秒掉一次血的范围（画在地上、也是真正结算的那个）
+     pull  = 往眼心吸的范围，比 r 略大——只吸人、不掉血，所以不画进预告
+     core  = 站在里面才算「踩中风眼」的那一圈 */
+  wind  :{shape:'nodes', n:4, spread:0.30, d0:110, step:0,  alt:110, r:138, core:86, chain:0, pull:155},
+  hex   :{shape:'nodes', n:5, spread:0.30, d0:110, step:92, alt:46,  r:58,  core:58, chain:0},
+  /* 爪：走廊之外，末段还有一下裂帛，落在 7/8 处——以前预告只画到走廊，
+     末段那一大片完全没提示。endBoom 是「真掉血」的半径，
+     endPull 是更大的聚怪圈（只叠痕、不当场掉血），所以预告画 endBoom。 */
+  claw  :{shape:'corridor', reachKey:'claw', reachMul:1.15, reachMin:150, halfW:32,
+          endAt:0.875, endBoom:110, endPull:150},
+  fang  :{shape:'capsule', reach:420, halfW:120, endBoom:120},
+  horn  :{shape:'capsule', reach:280, halfW:120, endBoom:190}
 };
 
 /* 部首范围圈：四槽触发时在地面画出的实际作用范围 */
@@ -665,14 +753,17 @@ const ZI_HEX={
 
 /* 鬼技能范围：招一小，招二蓄力明显扩大 */
 const GUI_SKILL_RANGE={
-  /* 直线：点按一排 3 发，蓄力两排各 3 发；环形：点按一圈 6 点，蓄力两圈 6+6 */
-  /* mul 是形态系数：直线一排/两排都在敌人身上排开，单点命中数多；
-     环形是四面八方各落一点，打单只时只压到一两点，所以每点补高一点，
-     蓄力两圈又会叠着压同一只，再收回来一点。 */
-  line:{s1:{rows:1, n:3, span:0.34, radius:54, mul:1.00},
-        s2:{rows:2, n:3, span:0.42, radius:60, gap:0.13, mul:1.00}},
-  ring:{s1:{rings:1, n:6, r:0.15, radius:74, mul:1.50},
-        s2:{rings:2, n:6, r:0.15, inner:0.09, radius:80, mul:0.85}}
+  /* 直线：点按一排、蓄力两排；环形：点按一圈、蓄力两圈。
+     n 不再写死——落点由「半径 + 重叠率」反推，保证每两个雷圈的判定范围
+     彼此压住（overlap=0.18 就是两圈重叠 18%），中间不留缝。
+     以前写死 n=3、span=0.34，落点间距 122px 而直径只有 108px，
+     一条线上三个圈各自为政，怪站在缝里反而打不到。
+     mul 是形态系数：现在每点覆盖重叠更多，单点必须相应压低，
+     不然「连续覆盖」会变成「连续叠伤」，整条线的总伤害直接翻倍。 */
+  line:{s1:{rows:1, span:0.34, radius:54, overlap:0.18, mul:0.52},
+        s2:{rows:2, span:0.42, radius:60, overlap:0.18, gap:0.13, mul:0.52}},
+  ring:{s1:{rings:1, n:8, r:0.15, radius:74, mul:0.86},
+        s2:{rings:2, n:8, r:0.15, inner:0.09, radius:80, mul:0.50}}
 };
 
 /* 剑技能跟式变：波式两档（大波范围收窄），环式两档（蓄满小环＋大环） */

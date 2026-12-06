@@ -246,69 +246,67 @@ function drawBadGlyph(e,r){
   const hurt=e.hurt>0;
   ctx.save();
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.font=Math.round(r*1.15)+'px "Songti SC","STSong",serif';
-  // 病字统一垫一层浅纸底，压在剪影上也读得清——不然淡墨字被黑剪影吃掉
-  ctx.globalAlpha=0.55; ctx.fillStyle=PAPER;
-  ctx.beginPath(); ctx.arc(0,0,r*0.78,0,6.2832); ctx.fill();
+  /* 病字画在躯干上：纸色字压在深色剪影上，一眼可读，也不需要垫底。
+     以前是给每个怪垫一枚纸色圆片，再给「缺笔」盖一道纸色横条——
+     远看就是怪身上糊了一块白，一排怪排开全是白条。
+     「缺笔」「飞白」的断口现在是用 evenodd 裁剪真挖掉一条，
+     让躯干自己透出来，而不是往上盖一块浅色。 */
+  ctx.font=Math.round(r*0.95)+'px "Songti SC","STSong",serif';
+  const face=hurt?SEAL:PAPER;
+  // 字落在躯干正中：躯干从 -0.42r 到 0.86r，中心偏下。
+  // 字号压在 0.95r：再大，字的顶横就会溢出躯干，浅色笔画落在纸面上等于糊了一块
+  const gy=r*0.22;
+  const put=function(txt,dx,dy,al,holes){
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-r*3,-r*3,r*6,r*6);
+    if(holes) for(let i=0;i<holes.length;i++) ctx.rect(holes[i][0],holes[i][1],holes[i][2],holes[i][3]);
+    ctx.clip('evenodd');
+    ctx.globalAlpha=al; ctx.fillStyle=face;
+    ctx.fillText(txt,dx,dy);
+    ctx.restore();
+  };
   if(t==='zu'){
-    // 缺笔：字写好后，一道纸色横条盖掉中间一笔——明摆着「少一画」
-    ctx.globalAlpha=0.78; ctx.fillStyle=hurt?SEAL:INK; ctx.fillText(g,0,0);
-    ctx.globalAlpha=0.98; ctx.fillStyle=PAPER;
-    ctx.fillRect(-r*0.62,-r*0.11,r*1.24,r*0.22);
-    ctx.globalAlpha=0.72; ctx.strokeStyle=SEAL; ctx.lineWidth=1.2;
-    ctx.strokeRect(-r*0.62,-r*0.11,r*1.24,r*0.22);
+    // 缺笔：中间横着挖掉一条——同一个字，只是少了一画
+    put(g,0,gy,0.94,[[-r*0.58,gy-r*0.07,r*1.16,r*0.14]]);
   }else if(t==='jia'){
     // 叠笔：同一个字错开叠三遍，堆成厚重的一团
-    ctx.globalAlpha=0.38; ctx.fillStyle=hurt?SEAL:INK;
-    ctx.fillText(g,-r*0.16,-r*0.14); ctx.fillText(g,r*0.16,r*0.12);
-    ctx.globalAlpha=0.86; ctx.fillText(g,0,0);
-    ctx.globalAlpha=0.85; ctx.strokeStyle=INK; ctx.lineWidth=1.1; ctx.strokeText(g,0,0);
+    put(g,-r*0.15,gy-r*0.13,0.34);
+    put(g,r*0.15,gy+r*0.11,0.34);
+    put(g,0,gy,0.94);
   }else if(t==='que'){
-    // 飞白：整字照写，再用几道细纸色横条在笔画内部擦出「丝丝断开」——
-    // 和重影的「整字拖影」是两种坏法，不能看着像同一招。
-    ctx.globalAlpha=0.88; ctx.fillStyle=hurt?SEAL:INK;
-    ctx.fillText(g,0,0);
-    ctx.save();
-    ctx.beginPath(); ctx.arc(0,0,r*0.74,0,6.2832); ctx.clip();
-    ctx.globalAlpha=0.92; ctx.fillStyle=PAPER;
-    for(let i=-2;i<=2;i++){
-      const yy=i*r*0.28+Math.sin(S.t*3+e.ph+i)*1.2;
-      ctx.fillRect(-r*0.8,yy,r*1.6,r*0.045);
-    }
-    ctx.restore();
+    // 飞白：整字照写，横着挖三道细缝——笔里的墨没吃满，丝丝断开
+    put(g,0,gy,0.94,[
+      [-r*0.62,gy-r*0.24,r*1.24,r*0.045],
+      [-r*0.62,gy-r*0.04,r*1.24,r*0.040],
+      [-r*0.62,gy+r*0.17,r*1.24,r*0.045]
+    ]);
   }else if(t==='ying'){
-    // 重影：整字拖两道虚影，本体偏淡——「虚的」一眼可读
+    // 重影：整字拖两道虚影，本体偏实——「虚的」一眼可读
     for(let q=2;q>=0;q--){
-      ctx.globalAlpha=q?(0.16/q):(0.72);
-      ctx.fillStyle=hurt?SEAL:INK;
-      ctx.fillText(g,q*r*0.45,q*r*0.18);
+      put(g,q*r*0.42,gy+q*r*0.16, q?(0.26/q):0.86);
     }
-    ctx.globalAlpha=0.45; ctx.strokeStyle=hurt?SEAL:'#b8b2a6'; ctx.lineWidth=0.9;
-    ctx.setLineDash([3,2]); ctx.strokeText(g,0,0); ctx.setLineDash([]);
   }else if(t==='gu'){
     // 破音：字从中间裂开，两半各错开一点，中间一道朱缝
     ctx.save(); ctx.beginPath(); ctx.rect(-r,-r,r,r*2); ctx.clip();
-    ctx.globalAlpha=0.80; ctx.fillStyle=hurt?SEAL:INK;
-    ctx.fillText(g,-r*0.10,-r*0.06);
+    put(g,-r*0.10,gy-r*0.06,0.86);
     ctx.restore();
     ctx.save(); ctx.beginPath(); ctx.rect(0,-r,r,r*2); ctx.clip();
-    ctx.globalAlpha=0.80; ctx.fillStyle=hurt?SEAL:INK;
-    ctx.fillText(g,r*0.10,r*0.06);
+    put(g,r*0.10,gy+r*0.06,0.86);
     ctx.restore();
     ctx.globalAlpha=0.72; ctx.strokeStyle=SEAL; ctx.lineWidth=1.5;
-    ctx.beginPath(); ctx.moveTo(0,-r*0.7); ctx.lineTo(-r*0.12,0); ctx.lineTo(r*0.10,r*0.7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,gy-r*0.7); ctx.lineTo(-r*0.12,gy); ctx.lineTo(r*0.10,gy+r*0.7); ctx.stroke();
   }else if(t==='yao'){
     // 补笔：字偏淡，旁边一支朱笔正描上去，呼应它给别的怪「补笔画」回血
-    ctx.globalAlpha=0.55+0.10*Math.sin(S.t*4+e.ph); ctx.fillStyle=hurt?SEAL:INK;
-    ctx.fillText(g,-r*0.08,0);
+    put(g,-r*0.08,gy,0.60+0.10*Math.sin(S.t*4+e.ph));
     const a=S.t*2.2+e.ph;
-    ctx.save(); ctx.translate(r*0.52,-r*0.1); ctx.rotate(a*0.4-0.5);
+    ctx.save(); ctx.translate(r*0.52,gy-r*0.1); ctx.rotate(a*0.4-0.5);
     ctx.globalAlpha=0.8; ctx.strokeStyle=SEAL; ctx.lineWidth=2.2; ctx.lineCap='round';
     ctx.beginPath(); ctx.moveTo(0,r*0.5); ctx.lineTo(0,-r*0.45); ctx.stroke();
     ctx.fillStyle=INK; ctx.beginPath(); ctx.moveTo(0,-r*0.55); ctx.lineTo(-2,-r*0.4); ctx.lineTo(2,-r*0.4); ctx.closePath(); ctx.fill();
     ctx.restore();
   }else if(t==='shi'){
-    // 碑砚：字刻进石头，深墨 + 浅色描边像凿痕
+    // 碑砚：字刻进石头，深墨 + 浅色描边像凿痕（石头本身是浅的，这里反过来用）
     ctx.globalAlpha=0.88; ctx.fillStyle=hurt?SEAL:'#262522';
     ctx.fillText(g,0,0);
     ctx.globalAlpha=0.7; ctx.strokeStyle='#a5a097'; ctx.lineWidth=0.8; ctx.strokeText(g,0,0);
@@ -683,20 +681,20 @@ function drawEnemy(e){
   // 病字叠在剪影上：主题坐实，但剪影仍是主角，攻击预警照旧可读
   drawBadGlyph(e,r);
 
-  const hpw=r*2.0, hh=4, hy=r*1.22;
-  ctx.globalAlpha=1;
-  // 血槽：淡底 + 朱砂细框，一眼看出是血条不是白条
-  ctx.fillStyle='rgba(27,26,23,0.18)';
-  ctx.fillRect(-hpw/2,hy,hpw,hh);
-  ctx.strokeStyle='rgba(178,58,47,0.55)'; ctx.lineWidth=0.9;
-  ctx.strokeRect(-hpw/2-0.5,hy-0.5,hpw+1,hh+1);
-  const k=clamp(e.hp/e.maxHp,0,1);
-  ctx.fillStyle=e.hurt>0?SEAL:INK;
-  ctx.fillRect(-hpw/2,hy,hpw*k,hh);
-  // 满血端帽：一小截朱砂，让血条方向清楚
-  if(k>0.05){
-    ctx.fillStyle=SEAL;
-    ctx.fillRect(-hpw/2+hpw*k-1.6,hy-1,2.4,hh+2);
+  /* 血条：只在掉过血以后出现，细一道、不带白底也不带红框。
+     以前满血也挂一条横杠，压在身体上，看着就是怪身上贴了个「白条」，
+     而且一排怪一起挂，画面全是横线。 */
+  // 关底的字碑照旧一直显示：一场只有它一个，血条是这场仗的进度
+  if(e.hp<e.maxHp-0.01 || e.type==='bei'){
+    const hpw=r*1.9, hh=3, hy=r*1.06;
+    const k=clamp(e.hp/e.maxHp,0,1);
+    // 血槽：极淡的一道墨底，只用来托住剩下的那一截
+    ctx.globalAlpha=0.16;
+    ctx.fillStyle=INK;
+    ctx.fillRect(-hpw/2,hy,hpw,hh);
+    ctx.globalAlpha=0.86;
+    ctx.fillStyle=e.hurt>0?SEAL:INK;
+    ctx.fillRect(-hpw/2,hy,hpw*k,hh);
   }
   ctx.restore();
 }
@@ -721,13 +719,17 @@ function drawShots(){
 }
 
 /* 落雷：先在地上亮出落点，再从天上劈一道有分叉的折线下来。
-   三层描边（色晕 → 色芯 → 白芯）+ 触地放射，才像真的雷，不是一根线。 */
+   三层描边（色晕 → 色芯 → 白芯）+ 触地放射，才像真的雷，不是一根线。
+   起点不写死 -26：场地比屏幕高，镜头往下走以后 -26 就跑到画面外，
+   闪电只剩一截尾巴，「劈」的感觉全没了。改成从「镜头顶上方」起笔。 */
 function boltPath(b,seed){
-  const pts=[{x:b.x,y:-26}];
-  for(let i=1;i<=7;i++){
-    const t=i/7, spread=(1-t)*19+5;
-    pts.push({x:b.x+Math.sin(i*2.13+seed)*spread+Math.sin(i*5.1+seed*0.7)*spread*0.34,
-      y:lerp(-26,b.y,t)});
+  const top=camY-40;                       // 镜头顶上方：永远从画面外劈进来
+  const pts=[{x:b.x,y:top}];
+  const N=9;
+  for(let i=1;i<=N;i++){
+    const t=i/N, spread=(1-t)*26+4;        // 越靠近地面越收，像被落点「吸」下去
+    pts.push({x:b.x+Math.sin(i*2.13+seed)*spread+Math.sin(i*5.1+seed*0.7)*spread*0.42,
+      y:lerp(top,b.y,t)});
   }
   pts[pts.length-1]={x:b.x,y:b.y};
   return pts;
@@ -762,42 +764,46 @@ function drawBolts(){
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText('雷',b.x,b.y);
     }else{
-      const k=clamp(1-b.fade/0.34,0,1);
+      const k=clamp(1-b.fade/BOLT_FX.life,0,1);
       const seed=b.x*0.13+b.y*0.07;
       const pts=boltPath(b,seed);
+      // 雷是「闪」出来的，不是「淡」出来的：前 40% 保持满亮，之后才衰减
+      const hot=k>0.6?1:(k/0.6);
       ctx.lineCap='round'; ctx.lineJoin='round';
       // 外晕：宽而淡，把雷从纸面上顶起来
-      ctx.globalAlpha=k*0.13; ctx.strokeStyle=b.hex; ctx.lineWidth=18;
+      ctx.globalAlpha=hot*0.16; ctx.strokeStyle=b.hex; ctx.lineWidth=BOLT_FX.halo;
       strokePts(pts);
-      ctx.globalAlpha=k*0.34; ctx.lineWidth=7;
+      ctx.globalAlpha=hot*0.40; ctx.lineWidth=BOLT_FX.glow;
       strokePts(pts);
       // 墨描边：白芯在浅色纸面上也会读得出来
-      ctx.globalAlpha=k*0.55; ctx.strokeStyle=INK; ctx.lineWidth=5.2;
+      ctx.globalAlpha=hot*0.62; ctx.strokeStyle=INK; ctx.lineWidth=BOLT_FX.ink;
       strokePts(pts);
       // 白芯：真正的雷光
-      ctx.globalAlpha=k*0.98; ctx.strokeStyle='#b8b2a6'; ctx.lineWidth=2.0;
+      ctx.globalAlpha=hot*1.0; ctx.strokeStyle='#f2ede1'; ctx.lineWidth=BOLT_FX.core;
       strokePts(pts);
-      // 两道分叉：从主雷中段斜着甩出去
-      ctx.globalAlpha=k*0.58; ctx.strokeStyle=b.hex; ctx.lineWidth=1.6;
-      for(const idx of [2,5]){
-        const q=pts[idx]; if(!q) continue;
-        const side=idx===2?-1:1;
+      // 分叉：只从「下半段」甩出去。画在高处会和旁边那道雷的折线连成一片，
+      // 四道雷并排时看着像一张横着的网，反而糊了「一竖劈下来」的读法。
+      ctx.globalAlpha=hot*0.66; ctx.strokeStyle=b.hex; ctx.lineWidth=1.9;
+      for(let fi=0;fi<BOLT_FX.forks;fi++){
+        const q=pts[5+fi]; if(!q) continue;
+        const side=fi%2?-1:1;
+        const len=14+fi*5;
         ctx.beginPath(); ctx.moveTo(q.x,q.y);
-        ctx.lineTo(q.x+side*17,q.y+19);
-        ctx.lineTo(q.x+side*9,q.y+35);
+        ctx.lineTo(q.x+side*len,q.y+len*1.1);
+        ctx.lineTo(q.x+side*len*0.5,q.y+len*1.9);
         ctx.stroke();
       }
-      // 触地：亮核 + 扩散环 + 八道放射焦痕
-      ctx.globalAlpha=k*0.26; ctx.fillStyle=b.hex;
-      ctx.beginPath(); ctx.arc(b.x,b.y,b.r*0.86,0,6.2832); ctx.fill();
-      ctx.globalAlpha=k*0.95; ctx.fillStyle='#b9a787';
-      ctx.beginPath(); ctx.arc(b.x,b.y,4+9*(1-k),0,6.2832); ctx.fill();
-      ctx.globalAlpha=k*0.72; ctx.strokeStyle=b.hex; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.arc(b.x,b.y,b.r*(0.72+0.55*(1-k)),0,6.2832); ctx.stroke();
-      ctx.globalAlpha=k*0.55; ctx.lineWidth=1.6;
+      // 触地：白爆芯 + 扩散环 + 放射焦痕
+      ctx.globalAlpha=hot*0.30; ctx.fillStyle=b.hex;
+      ctx.beginPath(); ctx.arc(b.x,b.y,b.r*0.92,0,6.2832); ctx.fill();
+      ctx.globalAlpha=hot*0.98; ctx.fillStyle='#fffdf6';
+      ctx.beginPath(); ctx.arc(b.x,b.y,6+13*(1-k),0,6.2832); ctx.fill();
+      ctx.globalAlpha=hot*0.80; ctx.strokeStyle=b.hex; ctx.lineWidth=2.6;
+      ctx.beginPath(); ctx.arc(b.x,b.y,b.r*(0.66+0.72*(1-k)),0,6.2832); ctx.stroke();
+      ctx.globalAlpha=hot*0.62; ctx.lineWidth=1.9;
       for(let i=0;i<8;i++){
         const a=i*0.785+seed*0.1;
-        const r0=b.r*0.30, r1=b.r*(0.62+0.38*(1-k));
+        const r0=b.r*0.26, r1=b.r*(0.58+0.5*(1-k));
         ctx.beginPath();
         ctx.moveTo(b.x+Math.cos(a)*r0,b.y+Math.sin(a)*r0*0.62);
         ctx.lineTo(b.x+Math.cos(a)*r1,b.y+Math.sin(a)*r1*0.62);
@@ -1432,6 +1438,14 @@ function drawPlayer(){
   if(job==='ren'){
     // 人：一方楷书印胚，四角略有缺口，像压在纸上的墨印。
     const r=p.r*1.02;
+    // 印钮：印章顶上那个把手。加上它，「方印」才是个拿在手里的物件，
+    // 而不是一块贴在地上的方块——这是人和另外两个职业最直观的分界。
+    ctx.globalAlpha=base*0.90; ctx.fillStyle=INK;
+    ctx.beginPath();
+    ctx.moveTo(-r*0.24,-r*1.00); ctx.lineTo(r*0.24,-r*1.00);
+    ctx.lineTo(r*0.17,-r*1.24); ctx.lineTo(-r*0.17,-r*1.24);
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha=base;
     ctx.fillStyle=INK; ctx.beginPath();
     ctx.moveTo(-r*0.78,-r*0.92); ctx.lineTo(r*0.72,-r*0.90);
     ctx.lineTo(r*0.94,-r*0.70); ctx.lineTo(r*0.91,r*0.76);
@@ -1440,10 +1454,35 @@ function drawPlayer(){
     ctx.strokeStyle='#8c877c'; ctx.lineWidth=1.25; ctx.strokeRect(-r*0.66,-r*0.66,r*1.32,r*1.32);
     ctx.globalAlpha=base*0.48; ctx.strokeStyle='#b8b2a6'; ctx.lineWidth=0.8;
     ctx.beginPath(); ctx.moveTo(-r*0.48,-r*0.47); ctx.lineTo(r*0.48,r*0.47); ctx.moveTo(r*0.48,-r*0.47); ctx.lineTo(-r*0.48,r*0.47); ctx.stroke();
+    // 朱文边：印面外再走一圈细朱线。真印章「朱文」就是把字与边一起刻出来，
+    // 一圈红线比一圈灰线更像印，也是人唯一的暖色。
+    ctx.globalAlpha=base*0.62; ctx.strokeStyle=SEAL; ctx.lineWidth=1.3;
+    ctx.strokeRect(-r*0.74,-r*0.74,r*1.48,r*1.48);
     ctx.globalAlpha=base;
     ctx.fillStyle=SEAL; ctx.fillRect(-r*0.76,-r*0.76,5.2,5.2);
   }else if(job==='gui'){
     // 鬼：篆符卷轴与游魂墨团，不用圆环描边堆成机械光圈。
+    // 飘带先画在墨团后面：两条随时间摆的长曲线，鬼的「魂」就靠这两条线读出来。
+    // 没有它，鬼只是「一个椭圆」；有了它，才像有东西在后面拖着走。
+    ctx.globalAlpha=base*0.30; ctx.strokeStyle=INK; ctx.lineCap='round';
+    for(let i=0;i<2;i++){
+      const sgn=i?-1:1, ph=S.t*2.4+i*2.1;
+      // 两道粗细不同的笔：一道是带子，一道是带子上的浓墨边，
+      // 单根等粗的线读起来像「腿」，一粗一细才像飘着的布。
+      const draw=function(w,al){
+        ctx.globalAlpha=base*al; ctx.lineWidth=w;
+        ctx.beginPath();
+        ctx.moveTo(sgn*p.r*0.50,p.r*0.30);
+        ctx.bezierCurveTo(
+          sgn*p.r*(1.08+0.12*Math.sin(ph)), p.r*(0.90+0.20*Math.cos(ph)),
+          sgn*p.r*(0.46+0.26*Math.sin(ph*1.3)), p.r*(1.90+0.24*Math.sin(ph*0.8)),
+          sgn*p.r*(1.02+0.20*Math.cos(ph)), p.r*(2.55+0.16*Math.sin(ph*1.1)));
+        ctx.stroke();
+      };
+      draw(3.4,0.16);
+      draw(1.5,0.30);
+    }
+    ctx.globalAlpha=base;
     ctx.fillStyle=INK; ctx.beginPath(); ctx.ellipse(0,0,p.r*1.04,p.r*0.88,-0.12,0,6.2832); ctx.fill();
     ctx.globalAlpha=base*0.56; ctx.fillStyle='#6b665f';
     ctx.beginPath(); ctx.ellipse(-p.r*0.17,p.r*0.12,p.r*0.62,p.r*0.48,-0.35,0,6.2832); ctx.fill();
@@ -1476,6 +1515,25 @@ function drawPlayer(){
     ctx.beginPath(); ctx.moveTo(r*0.58,r*0.22); ctx.lineTo(r*0.25,r*0.60); ctx.lineTo(r*0.34,r*0.02); ctx.closePath(); ctx.fill();
     ctx.strokeStyle='#b8b2a6'; ctx.lineWidth=1.1; ctx.globalAlpha=base*(0.58+0.2*pulse);
     for(let i=-1;i<=1;i++){ ctx.beginPath(); ctx.moveTo(-7,i*7); ctx.lineTo(0,i*7-2); ctx.lineTo(7,i*7); ctx.stroke(); }
+    // 额骨裂纹：甲骨是「烧裂了再刻」的，额头上这一道折线是兽的「骨」味所在，
+    // 也是和人的印、鬼的墨团拉开距离的第三个特征。
+    ctx.globalAlpha=base*0.62; ctx.strokeStyle=BONE; ctx.lineWidth=1.2; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(-r*0.16,-r*0.66);
+    ctx.lineTo(-r*0.04,-r*0.40);
+    ctx.lineTo(-r*0.13,-r*0.20);
+    ctx.lineTo(r*0.02,r*0.02);
+    ctx.stroke();
+    // 颈后的骨刺：三根，越往外越短
+    ctx.globalAlpha=base*0.72; ctx.fillStyle=BONE;
+    for(let i=-1;i<=1;i++){
+      const bx=i*r*0.34;
+      ctx.beginPath();
+      ctx.moveTo(bx-r*0.075,-r*0.62);
+      ctx.lineTo(bx+r*0.075,-r*0.62);
+      ctx.lineTo(bx+i*r*0.13,-r*(0.98-Math.abs(i)*0.16));
+      ctx.closePath(); ctx.fill();
+    }
     ctx.globalAlpha=base;
   }
   // 浓墨核心：压在剪影下半部，把「墨」的重量坐住。
@@ -1671,7 +1729,9 @@ function drawSkillBtn(){
   ctx.fillText(cur.name.charAt(0),b.x,b.y-5);
   ctx.globalAlpha=0.78; ctx.fillStyle=ready?MID:SEAL;
   ctx.font='9px "Songti SC","STSong",serif';
-  ctx.fillText(ready?(skillCost(1)+'墨'):('缺'+(skillCost(1)-Math.floor(S.ink))),b.x,b.y+12);
+  // 补一个「技」字：这个键以前只写招名首字 + 墨耗，读起来像个武器名，
+  // 看不出它是技能键（短按招一、长按招二）。
+  ctx.fillText(ready?('技 '+skillCost(1)+'墨'):('缺'+(skillCost(1)-Math.floor(S.ink))),b.x,b.y+12);
   ctx.restore();
 }
 
@@ -1704,13 +1764,16 @@ function drawSwitchKey(){
   }
   ctx.globalAlpha=0.94;
   ctx.fillStyle=S.se.hex;
-  ctx.font='19px "Songti SC","STSong",serif';
+  ctx.font='17px "Songti SC","STSong",serif';
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillText(lab,b.x,b.y-6);
+  // 这个键一个键干两件事（短按换式、长按换字），所以主字写「换」，
+  // 下面一行才是「式·字」的当前值。以前主字直接写式名（波），
+  // 看起来就像这个键叫「波」，没人知道它还能换字。
+  ctx.fillText('换',b.x,b.y-7);
   ctx.globalAlpha=0.62;
   ctx.fillStyle=MID;
   ctx.font='9px "Songti SC","STSong",serif';
-  ctx.fillText(S.zi.name,b.x,b.y+12);
+  ctx.fillText(lab+'·'+S.zi.name,b.x,b.y+11);
   // 左右两个小箭头：不用解释也知道这键是「转着换」
   ctx.globalAlpha=0.42;
   ctx.strokeStyle=MID; ctx.lineWidth=1.2; ctx.lineCap='round'; ctx.lineJoin='round';
@@ -1759,41 +1822,70 @@ function ultClaw(x,y,a,scale,hex,alpha){
   }
   ctx.restore();
 }
-/* 大招地面预告：按形状画出真实覆盖范围，放招瞬间先圈住再爆发。 */
+/* 大招地面预告：画的形状就是判定的形状，一格不多一格不少。
+   以前这里按一张手写的半径表画扇/圆，和真正算伤害的数值各写各的，
+   于是「圈里站着却打不到」「圈外挨了打」两头都有。
+   现在几何全部来自 U.geo（ULT_GEO → ultGeo()），和伤害结算同源。
+   只在起手到爆发之间显形，落地后就交给真正的卦点/轨迹场自己画。 */
 function drawUltRangeTell(U,k){
-  const R=U.range; if(!R) return;
-  const ox=U.x0, oy=U.y0, ang=Math.atan2(U.dir.y,U.dir.x);
-  const radius=Math.max(90,W*R.r);
-  // 圈就是真实判定范围，不放大不缩小；只在起手时淡入
-  const grow=clamp(k/clamp(U.burstAt||0.42,0.1,0.9),0,1);
-  const rr=radius;
+  const G=U.geo; if(!G) return;
+  const ox=U.x0, oy=U.y0, dx=U.dir.x, dy=U.dir.y;
+  const ang=Math.atan2(dy,dx);
+  const burst=clamp(U.burstAt||0.42,0.1,0.9);
+  const grow=clamp(k/burst,0,1);
+  // 爆发之后淡出：那时候地上已经有真的雷点/轨迹场，再压一层预告就是重影
+  const fade=k>burst?clamp(1-(k-burst)/0.34,0,1):1;
+  if(fade<=0.001) return;
+  const fa=(0.09+0.20*grow)*fade, sa=(0.26+0.40*grow)*fade;
   ctx.save();
   ctx.lineCap='round'; ctx.lineJoin='round';
-  ctx.globalAlpha=0.10+0.30*grow;
-  ctx.fillStyle=U.hex;
-  ctx.strokeStyle=U.hex;
-  ctx.lineWidth=2.2;
-  if(R.shape==='fan'){
-    ctx.beginPath(); ctx.moveTo(ox,oy);
-    ctx.arc(ox,oy,rr,ang-R.arc/2,ang+R.arc/2); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  }else if(R.shape==='line'){
+  // 当前路径：先铺一层淡色，再用朱线收边
+  const paint=function(){
+    if(fa>0){ ctx.globalAlpha=fa; ctx.fillStyle=U.hex; ctx.fill(); }
+    if(sa>0){ ctx.globalAlpha=sa; ctx.strokeStyle=SEAL; ctx.lineWidth=1.4; ctx.stroke(); }
+  };
+  if(G.shape==='corridor'){
+    // 走廊：从脚下沿朝向 reach 长、2×halfW 宽——剑和爪都是这一种
     ctx.translate(ox,oy); ctx.rotate(ang);
-    ctx.beginPath(); ctx.roundRect(0,-rr*0.20,rr,rr*0.40,rr*0.12);
-    ctx.fill(); ctx.stroke();
-  }else{
-    ctx.beginPath(); ctx.arc(ox,oy,rr,0,Math.PI*2); ctx.fill(); ctx.stroke();
-  }
-  // 外沿收束：把范围边界描重一点
-  ctx.globalAlpha=0.30+0.45*grow;
-  ctx.strokeStyle=SEAL; ctx.lineWidth=1.2;
-  if(R.shape==='fan'){
-    ctx.beginPath(); ctx.moveTo(ox,oy);
-    ctx.arc(ox,oy,rr,ang-R.arc/2,ang+R.arc/2); ctx.closePath(); ctx.stroke();
-  }else if(R.shape==='line'){
-    ctx.beginPath(); ctx.roundRect(0,-rr*0.20,rr,rr*0.40,rr*0.12); ctx.stroke();
-  }else{
-    ctx.beginPath(); ctx.arc(ox,oy,rr,0,Math.PI*2); ctx.stroke();
+    // 判定用的是「点到线段距离 < halfW」（sweepPts），所以真实形状是
+    // 两头各带一个半圆的长条。以前从 x=0 起画，起点那个半圆没画出来，
+    // 于是贴着背后站的人会白挨一下——现在从 -halfW 起画，跟判定一模一样。
+    ctx.beginPath();
+    ctx.roundRect(-G.halfW,-G.halfW,G.reach+G.halfW*2,G.halfW*2,G.halfW);
+    paint();
+    // 爪的末段还有一下聚怪+裂帛，半径落在 endAt 处：不画出来就是「圈外挨打」
+    if(G.endBoom>0){
+      ctx.beginPath(); ctx.arc(G.reach*(G.endAt||0.875),0,G.endBoom,0,6.2832); paint();
+    }
+  }else if(G.shape==='capsule'){
+    // 冲撞带：牙/角沿路扫掠，半宽就是抓取半径，终点再补一个爆圈。
+    // 同样要从 -halfW 起画：起手那一下也会把身边的东西一起叼走。
+    ctx.translate(ox,oy); ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.roundRect(-G.halfW,-G.halfW,G.reach+G.halfW*2,G.halfW*2,G.halfW);
+    paint();
+    if(G.endBoom>0){
+      ctx.beginPath(); ctx.arc(G.reach,0,G.endBoom,0,6.2832); paint();
+    }
+  }else if(G.shape==='spot'){
+    // 落点圆：圆心在身前 at 处，不是脚下
+    const cx=ox+dx*G.at, cy=oy+dy*G.at;
+    ctx.beginPath(); ctx.arc(cx,cy,G.r+(G.pad||0),0,6.2832); paint();
+    // 一条引线，说明「打的是前面那一片」
+    ctx.globalAlpha=sa*0.7; ctx.strokeStyle=SEAL; ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(cx,cy); ctx.stroke();
+  }else if(G.shape==='ring'){
+    // 自身圆：以人为心
+    ctx.beginPath(); ctx.arc(ox,oy,G.r,0,6.2832); paint();
+  }else if(G.shape==='turret'){
+    // 炮台没有固定射程（自动索敌），只圈出它自己站的那一小块
+    ctx.beginPath(); ctx.arc(ox,oy,G.r,0,6.2832); paint();
+  }else if(G.shape==='nodes'){
+    // 点阵：每个卦点各画一圈，圈的位置就是雷/咒真正落下的位置
+    const spots=ultNodeSpots(G,ox,oy,dx,dy);
+    for(const s of spots){
+      ctx.beginPath(); ctx.arc(s.x,s.y,G.r,0,6.2832); paint();
+    }
   }
   ctx.restore();
 }
@@ -1804,6 +1896,8 @@ function drawUltShow(){
   const ang=Math.atan2(dy,dx), px=-dy, py=dx;
   const hex=U.hex, ox=U.x0, oy=U.y0;
   const point=(d,s=0)=>({x:ox+dx*d+px*s,y:oy+dy*d+py*s});
+  // 这一发的真实几何。演出里所有「打到哪」的距离都从它来，不再写死 500/340/285 这些数。
+  const G=U.geo||{shape:'corridor',reach:320,halfW:34,r:130,at:230,endBoom:0,n:0};
   drawUltRangeTell(U,k);
   ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round';
 
@@ -1816,22 +1910,25 @@ function drawUltShow(){
         const x=cx+Math.cos(sh.a)*r, y=cy+Math.sin(sh.a)*r;
         if(v>0) drawMiniSword(x,y,sh.a+Math.PI,10*sh.sz,(v<0.08?v/0.08:1)*0.9,hex);
       }else{
-        const q=U.t-0.52, a=base+sh.spread*0.88, d=q*500*sh.sp;
+        // 刃飞到走廊尽头就停：以前飞 500+，看着能打穿半个屏，其实只判到 320
+        const q=U.t-0.52, a=base+sh.spread*0.88, d=q*G.reach*1.04*(0.86+0.14*sh.sp);
         if(q>=0){ const x=cx+Math.cos(a)*d, y=cy+Math.sin(a)*d; drawMiniSword(x,y,a,12*sh.sz,clamp(1-q/0.72,0,1),hex); }
       }
     }
     const sweep=clamp((U.t-0.42)/0.72,0,1);
     ctx.save(); ctx.translate(cx,cy); ctx.rotate(base);
-    for(let i=0;i<5;i++){ ctx.globalAlpha=(1-sweep)*0.48; ctx.strokeStyle=i%2?INK:hex; ctx.lineWidth=7-i; ctx.beginPath(); ctx.ellipse(36+sweep*W*0.42,0,50+sweep*W*0.16,26+i*15,0,-1.15,1.15); ctx.stroke(); }
+    const sw=Math.max(0,G.reach-36);
+    for(let i=0;i<5;i++){ ctx.globalAlpha=(1-sweep)*0.48; ctx.strokeStyle=i%2?INK:hex; ctx.lineWidth=7-i; ctx.beginPath(); ctx.ellipse(36+sweep*sw,0,50+sweep*sw*0.38,26+i*15,0,-1.15,1.15); ctx.stroke(); }
     ctx.restore();
   }
   else if(U.kind==='bow'){
     // 落星千羽：先在目标上方张开天幕，再连续落下箭簇。
-    const c=point(220,0), open=clamp(U.t/0.42,0,1);
-    ctx.globalAlpha=0.24*(1-open*0.35); ctx.fillStyle=hex; ctx.beginPath(); ctx.ellipse(c.x,c.y,155*open,105*open,0,0,6.2832); ctx.fill();
-    ctx.globalAlpha=0.58; ctx.strokeStyle=hex; ctx.lineWidth=1.5; ctx.setLineDash([7,6]); ctx.beginPath(); ctx.ellipse(c.x,c.y,155*open,105*open,0,0,6.2832); ctx.stroke(); ctx.setLineDash([]);
+    const c=point(G.at,0), open=clamp(U.t/0.42,0,1);
+    const er=G.r*1.19, eh=G.r*0.81;   // 天幕略大于撒箭半径：圈里才是真落点
+    ctx.globalAlpha=0.24*(1-open*0.35); ctx.fillStyle=hex; ctx.beginPath(); ctx.ellipse(c.x,c.y,er*open,eh*open,0,0,6.2832); ctx.fill();
+    ctx.globalAlpha=0.58; ctx.strokeStyle=hex; ctx.lineWidth=1.5; ctx.setLineDash([7,6]); ctx.beginPath(); ctx.ellipse(c.x,c.y,er*open,eh*open,0,0,6.2832); ctx.stroke(); ctx.setLineDash([]);
     for(let i=0;i<17;i++){
-      const a=i*2.39996, rr=18+Math.sqrt((i+1)/17)*132;
+      const a=i*2.39996, rr=18+Math.sqrt((i+1)/17)*(G.r*1.0);
       const tx=c.x+Math.cos(a)*rr, ty=c.y+Math.sin(a)*rr*0.72;
       const fall=clamp((U.t-0.22-(i%5)*0.035)/0.58,0,1);
       if(fall<=0) continue;
@@ -1843,7 +1940,7 @@ function drawUltShow(){
   }
   else if(U.kind==='array'){
     // 三才镇界：天、地、人三枚阵印先分立，随后三角合围成井。
-    const c=point(28,0), r=lerp(176,112,clamp(U.t/0.68,0,1)), spin=U.t*1.45;
+    const c=point(0,0), r=lerp(G.r,G.r*0.64,clamp(U.t/0.68,0,1)), spin=U.t*1.45;
     const labels=['天','地','人'];
     ctx.globalAlpha=0.16*(1-k*0.5); ctx.fillStyle=hex; ctx.beginPath(); ctx.arc(c.x,c.y,r*0.72,0,6.2832); ctx.fill();
     for(let ring=0;ring<3;ring++){
@@ -1857,19 +1954,32 @@ function drawUltShow(){
     ctx.globalAlpha=0.72; ctx.strokeStyle=SEAL; ctx.lineWidth=2.4; ctx.beginPath(); ctx.arc(c.x,c.y,Math.max(8,r*(1-clamp((U.t-0.55)/0.6,0,1))),0,6.2832); ctx.stroke();
   }
   else if(U.kind==='cannon'){
-    // 陨火天垒：巨弹抛物线越过战场，砸出火山口，随后炮垒锁定。
-    const c=point(285,0), flight=clamp(U.t/0.72,0,1), bx=lerp(ox,c.x,flight), by=lerp(oy,c.y,flight)-Math.sin(flight*Math.PI)*126;
-    ctx.globalAlpha=0.24; ctx.strokeStyle=hex; ctx.lineWidth=2; ctx.setLineDash([6,7]); ctx.beginPath(); ctx.moveTo(ox,oy-10); ctx.quadraticCurveTo(ox+dx*160+px*100,oy+dy*160+py*100-180,c.x,c.y); ctx.stroke(); ctx.setLineDash([]);
+    /* 陨火天垒：巨弹砸向「炮台真正会打的那一只」，炮台随后架在脚下。
+       以前陨弹固定砸身前 285，可实际判定是脚下炮台自动索敌——打到哪算哪。
+       陨弹砸的位置和真正挨打的位置根本不是一个地方，看着就假。 */
+    const lk=lockedEnemy();
+    const c=lk?{x:lk.x,y:lk.y}:point(G.at,0);
+    const flight=clamp(U.t/0.72,0,1), bx=lerp(ox,c.x,flight), by=lerp(oy,c.y,flight)-Math.sin(flight*Math.PI)*126;
+    ctx.globalAlpha=0.24; ctx.strokeStyle=hex; ctx.lineWidth=2; ctx.setLineDash([6,7]);
+    ctx.beginPath(); ctx.moveTo(ox,oy-10);
+    ctx.quadraticCurveTo((ox+c.x)/2+px*100,(oy+c.y)/2-180,c.x,c.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.globalAlpha=0.16+0.12*Math.sin(U.t*18); ctx.fillStyle=hex; ctx.beginPath(); ctx.ellipse(bx,by+12,20,8,0,0,6.2832); ctx.fill();
     ctx.globalAlpha=0.9; ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(bx,by,15+4*Math.sin(U.t*22),0,6.2832); ctx.fill(); ctx.strokeStyle=hex; ctx.lineWidth=2.5; ctx.stroke();
     ctx.globalAlpha=0.9; ctx.fillStyle=SEAL; ctx.beginPath(); ctx.arc(bx-4,by-5,4,0,6.2832); ctx.fill();
     if(U.t>0.66){ const b=clamp((U.t-0.66)/0.5,0,1); ctx.globalAlpha=(1-b)*0.48; ctx.strokeStyle=hex; ctx.lineWidth=5*(1-b)+1; for(let i=0;i<3;i++){ ctx.beginPath(); ctx.ellipse(c.x,c.y,20+b*(90+i*35),12+b*(55+i*24),ang,0,6.2832); ctx.stroke(); } }
     ctx.globalAlpha=0.68*(1-k); ctx.fillStyle=INK; ctx.font='12px "Songti SC","STSong",serif'; ctx.textAlign='center'; ctx.fillText('坠',c.x,c.y+4);
+    // 炮台本体：脚下这一小块才是它真正站的地方
+    ctx.globalAlpha=0.34*(1-k*0.5); ctx.strokeStyle=SEAL; ctx.lineWidth=1.6;
+    ctx.beginPath(); ctx.arc(ox,oy,G.r,0,6.2832); ctx.stroke();
+    ctx.globalAlpha=0.62*(1-k); ctx.fillStyle=INK; ctx.font='11px "Songti SC","STSong",serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('炮',ox,oy+1);
   }
   else if(U.kind==='thunder'){
     // 九霄雷狱：七个雷门先亮起，随后七道天雷以错拍落下。
-    for(let i=0;i<7;i++){
-      const side=(i-3)*38, q=point(120+Math.abs(i-3)*18,side), delay=i*0.055;
+    // 雷门就画在 ultNodeSpots 上：和真正埋下去的七个雷点一一对应
+    const spots=ultNodeSpots(G,ox,oy,dx,dy);
+    for(let i=0;i<spots.length;i++){
+      const q=spots[i], delay=i*0.055;
       const land=clamp((U.t-0.16-delay)/0.48,0,1);
       ctx.globalAlpha=0.32+0.22*Math.sin(U.t*18+i); ctx.strokeStyle=hex; ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(q.x,q.y,18+land*12,0,6.2832); ctx.stroke();
       ctx.globalAlpha=0.55; ctx.fillStyle=hex; ctx.font='12px "Songti SC","STSong",serif'; ctx.textAlign='center'; ctx.fillText('雷',q.x,q.y+4);
@@ -1878,8 +1988,11 @@ function drawUltShow(){
   }
   else if(U.kind==='wind'){
     // 无相风眼：多股气流由外围拧成旋涡，箭头始终朝向风眼。
-    const c=point(115,0), spin=U.t*7.5, open=clamp(U.t/0.42,0,1);
-    ctx.globalAlpha=0.10*(1-k*0.3); ctx.fillStyle=hex; ctx.beginPath(); ctx.arc(c.x,c.y,118*open,0,6.2832); ctx.fill();
+    // 风眼落在四个风点的中心：它卷的就是那几个点
+    const ws=ultNodeSpots(G,ox,oy,dx,dy);
+    let sx=0,sy=0; for(const q of ws){ sx+=q.x; sy+=q.y; }
+    const c={x:sx/ws.length,y:sy/ws.length}, spin=U.t*7.5, open=clamp(U.t/0.42,0,1);
+    ctx.globalAlpha=0.10*(1-k*0.3); ctx.fillStyle=hex; ctx.beginPath(); ctx.arc(c.x,c.y,G.r*open,0,6.2832); ctx.fill();
     for(let i=0;i<7;i++){
       const a=i*0.897+spin, r0=140, r1=18+clamp((U.t-0.35)/0.8,0,1)*22;
       ctx.globalAlpha=0.52*(1-k*0.45); ctx.strokeStyle=i%2?INK:hex; ctx.lineWidth=i%2?1.6:2.7;
@@ -1892,10 +2005,13 @@ function drawUltShow(){
   }
   else if(U.kind==='hex'){
     // 百鬼敕令：五道符箓从玩家身侧飞出，钉在地面后依次亮咒。
-    const c=point(118,0);
-    for(let i=0;i<5;i++){
-      const side=(i-2)*48, q=point(100+Math.abs(i-2)*14,side);
-      const rise=clamp((U.t-0.10-i*0.055)/0.45,0,1), rot=(i-2)*0.22+Math.sin(U.t*4+i)*0.08;
+    // 符钉在 ultNodeSpots 上：和真正埋下去的五个咒点一一对应
+    const spots=ultNodeSpots(G,ox,oy,dx,dy);
+    let cx=0,cy=0; for(const q of spots){ cx+=q.x; cy+=q.y; }
+    const c={x:cx/spots.length,y:cy/spots.length};
+    for(let i=0;i<spots.length;i++){
+      const side=(i-(spots.length-1)/2)*10, q=spots[i];
+      const rise=clamp((U.t-0.10-i*0.055)/0.45,0,1), rot=(i-(spots.length-1)/2)*0.22+Math.sin(U.t*4+i)*0.08;
       ctx.save(); ctx.translate(lerp(ox+px*side,q.x,rise),lerp(oy+py*side,q.y,rise)-Math.sin(rise*Math.PI)*44); ctx.rotate(rot);
       ctx.globalAlpha=0.8*(1-k*0.25); ctx.fillStyle='#eee9dd'; ctx.fillRect(-9,-20,18,40); ctx.strokeStyle=SEAL; ctx.lineWidth=1.5; ctx.strokeRect(-9,-20,18,40);
       ctx.fillStyle=SEAL; ctx.font='16px "Songti SC","STSong",serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('咒',0,1);
@@ -1907,7 +2023,7 @@ function drawUltShow(){
   else if(U.kind==='claw'){
     // 裂空百爪：四段爪痕由近及远依次划开，每段三道，最后一整片交叉裂网
     const stages=[0.10,0.23,0.36,0.49];
-    const reach=Math.max(150,W*(REACH.claw?REACH.claw.b:0.56)*1.15);
+    const reach=G.reach;
     for(let i=0;i<4;i++){
       const local=clamp((U.t-stages[i])/0.30,0,1);
       if(local<=0) continue;
@@ -1935,7 +2051,8 @@ function drawUltShow(){
   }
   else if(U.kind==='fang'){
     // 吞月：巨颚张开，随后沿冲锋方向合拢；齿列与黑腔形成清晰轮廓。
-    const c=point(155,0), open=1-clamp((U.t-0.34)/0.62,0,1), jaw=lerp(0.22,0.92,open);
+    // 巨颚沿冲锋路线走完全程：扑多远，它就张到多远
+    const c=point(G.reach*clamp(U.t/0.72,0,1),0), open=1-clamp((U.t-0.34)/0.62,0,1), jaw=lerp(0.22,0.92,open);
     ctx.save(); ctx.translate(c.x,c.y); ctx.rotate(ang);
     ctx.globalAlpha=0.70*(1-k*0.35); ctx.fillStyle=INK; ctx.beginPath(); ctx.ellipse(0,0,92,24+36*open,0,0,6.2832); ctx.fill();
     ctx.globalAlpha=0.95; ctx.strokeStyle=hex; ctx.lineWidth=4; ctx.beginPath(); ctx.ellipse(0,0,98,28+39*open,0,-1.0,1.0); ctx.stroke();
@@ -1948,7 +2065,7 @@ function drawUltShow(){
   }
   else if(U.kind==='horn'){
     // 崩山断岳：兽角剪影先压低，冲击锥推进，地面裂开并向两侧翻起。
-    const front=clamp(U.t/0.86,0,1)*340, c=point(front,0);
+    const front=clamp(U.t/0.86,0,1)*G.reach, c=point(front,0);
     ctx.globalAlpha=0.17*(1-k*0.4); ctx.fillStyle=hex; ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(c.x+px*64,c.y+py*64); ctx.lineTo(c.x-px*64,c.y-py*64); ctx.closePath(); ctx.fill();
     ctx.globalAlpha=0.76*(1-k*0.25); ctx.strokeStyle=INK; ctx.lineWidth=3.2; ctx.beginPath(); ctx.moveTo(ox+dx*25+px*12,oy+dy*25+py*12); ctx.lineTo(c.x,c.y); ctx.lineTo(ox+dx*25-px*12,oy+dy*25-py*12); ctx.stroke();
     for(let i=-2;i<=2;i++){
@@ -2064,11 +2181,16 @@ function drawPlayerAboveUI(){
   let covered=false;
   for(let i=0;i<uiBlocks.length;i++){
     const b=uiBlocks[i];
-    if(P.x+pad>=b.x && P.x-pad<=b.x+b.w && P.y+pad>=b.y && P.y-pad<=b.y+b.h){
-      covered=true; break;
-    }
+    // uiBlocks 是屏幕坐标，所以这里必须先把人换算到屏幕再比。
+    // 拿世界坐标直接比，HUD 在左上角、人在场地中央时也会「判定为被遮住」，
+    // 于是每帧都多画一个影子。
+    if(P.x-camX+pad>=b.x && P.x-camX-pad<=b.x+b.w &&
+       P.y-camY+pad>=b.y && P.y-camY-pad<=b.y+b.h){ covered=true; break; }
   }
   if(!covered) return;
+  // 补画用的是世界坐标（drawPlayer 走的是世界层），所以这里要自己套一次镜头变换，
+  // 否则那个影子会被画到屏幕右下角——和「大招炸在右下角」是同一个错。
+  ctx.save(); ctx.translate(-camX,-camY);
   // 纸色垫底 + 墨描边：压在血条/教学牌上也读得出白字
   ctx.save();
   ctx.globalAlpha=0.96;
@@ -2077,6 +2199,7 @@ function drawPlayerAboveUI(){
   ctx.strokeStyle=rgba(INK,0.62); ctx.lineWidth=1.4; ctx.stroke();
   ctx.restore();
   drawPlayer();
+  ctx.restore();
 }
 
 /* 左上角 HUD 底板透明度：
@@ -2501,6 +2624,40 @@ function flameAt(x,y,s){
   ctx.closePath(); ctx.fill();
 }
 
+/* 屏幕外还有怪：在屏幕边缘给一个小墨三角，指向它的方向。
+   场地是屏幕的 1.94 倍，怪常常在画面外——以前没有任何提示，
+   玩家只能干等，手感就是「找不到怪」。这是屏幕层，不跟镜头走。 */
+function drawOffscreenMarks(){
+  if(!S.running || S.mode!=='play') return;
+  const m=52;                      // 离屏幕边的内缩，别压到界栏
+  let drawn=0;
+  for(const e of S.enemies){
+    if(e.dead) continue;
+    if(drawn>=8) break;
+    const sx0=e.x-camX, sy0=e.y-camY;
+    if(sx0>10 && sx0<W-10 && sy0>10 && sy0<H-10) continue;
+    const sx=clamp(sx0,m,W-m), sy=clamp(sy0,m,H-m);
+    const dx=sx0-sx, dy=sy0-sy;
+    const d=Math.hypot(dx,dy);
+    if(d<1) continue;
+    ctx.save();
+    ctx.translate(sx,sy);
+    ctx.rotate(Math.atan2(dy,dx));
+    // 越远越显眼：远处的怪才是「找不到」的那一只
+    ctx.globalAlpha=0.26+Math.min(0.38,d/560);
+    ctx.fillStyle=SEAL;
+    ctx.beginPath();
+    ctx.moveTo(11,0); ctx.lineTo(-7,6.4); ctx.lineTo(-7,-6.4);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    drawn++;
+  }
+  ctx.globalAlpha=1;
+}
+
+/* 本帧的震屏偏移：世界层和大招演出层必须用同一份，
+   否则演出会和场地错开（震屏是随机数，各算一次就各震各的）。 */
+let _shx=0, _shy=0;
 function render(){
   // 每帧硬复位一次画布矩阵：攻击/震屏/异常恢复只要漏一次 restore，
   // 后面所有帧都会整体偏移，看起来就是「打完画面错位」。
@@ -2515,7 +2672,9 @@ function render(){
     ctx.scale(S.ultZoom,S.ultZoom);
     ctx.translate(-W*0.5,-H*0.5);
   }
-  if(S.shake>0.2) ctx.translate(rand(-S.shake,S.shake)*0.5,rand(-S.shake,S.shake)*0.5);
+  if(S.shake>0.2){ _shx=rand(-S.shake,S.shake)*0.5; _shy=rand(-S.shake,S.shake)*0.5; }
+  else { _shx=0; _shy=0; }
+  if(_shx||_shy) ctx.translate(_shx,_shy);
   // ---- 从这里往下都是「世界坐标」：场地是 0..MW × 0..MH，镜头把它挪到屏幕上 ----
   ctx.translate(-camX,-camY);
   // 场地外的底：万一人被推到边上，屏幕边缘不能是透明的
@@ -2524,6 +2683,12 @@ function render(){
   // 纸：纤维、米字格、暗角都烤在整张场地大小的纸上（比屏幕大，跟着镜头走）
   if(paperCv && paperCv.width===Math.round(MW) && paperCv.height===Math.round(MH)){
     ctx.drawImage(paperCv,0,0);
+  }
+  // 山石：烤好的一张图，直接贴。静止的东西不该每帧重画。
+  if(rockCv && rockCv.width===Math.round(MW) && rockCv.height===Math.round(MH)){
+    ctx.drawImage(rockCv,0,0);
+  }else{
+    drawRocks();
   }
   drawFieldBorder();
   for(const b of S.blots){
@@ -2619,64 +2784,77 @@ function render(){
   }
   ctx.globalAlpha=1;
 
-  /* 画一掌兽爪印：三趾从掌根扇形张开，趾尖细、末端带钩。
-     cross（直抓）：掌沿行进方向摆，三趾横着张开——像手掌直按下去抓过；
-     rake （横扫）：掌顺着行进方向摆，三趾纵着拖出带钩——像爪尖刮过去。
-     两种朝向完全不同，一眼能分出「直抓」和「横扫」。 */
-  function drawClawPawMark(mk,k){
+  /* 一道爪痕：不是「一串爪印」，而是一笔带锋的墨。
+     起笔略顿、三成处最厚、收笔出锋；笔身里两道断续飞白，笔尖一点朱砂。
+     以前是沿痕每隔 22px 落一只「一掌三趾」的掌印——一条痕七八只掌、
+     一只四个墨点，密得像一片卵，看着难受。现在整条痕只有一个形状。 */
+  function drawClawStroke(mk,k){
     const pts=mk.pts, hex=mk.hex;
-    const cross=(mk.stroke==='cross');
-    const total=pts.length-1;
-    // 累积弧长，按等距落掌。掌距略小于趾展，掌与掌咬合成一道抓痕而不是一串符号。
+    if(!pts || pts.length<2) return;
+    // 折线的点距忽大忽小，直接拿来算宽度会一截粗一截细：先按等弧长重采样
     const cum=[0];
     for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y));
-    const len=cum[total]||1;
-    const pawN=Math.max(2,Math.min(9,Math.round(len/(cross?22:30))));
-    ctx.lineCap='round'; ctx.lineJoin='round';
-    // 只铺一道很淡的墨痕把各掌咬合起来。绝不再压朱色直线——那会立刻读成剑气。
-    ctx.globalAlpha=0.13*k; ctx.strokeStyle=INK; ctx.lineWidth=cross?17:14;
-    ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
-    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
-    ctx.stroke();
-    for(let n=0;n<pawN;n++){
-      const target=len*(n+0.5)/pawN;
-      let seg=1; while(seg<total && cum[seg]<target) seg++;
-      const s0=pts[seg-1], s1=pts[seg];
+    const len=cum[cum.length-1];
+    if(len<4) return;
+    const n=Math.max(3,Math.min(56,Math.round(len/9)));
+    const P=[];
+    let seg=1;
+    for(let i=0;i<=n;i++){
+      const target=len*i/n;
+      while(seg<pts.length-1 && cum[seg]<target) seg++;
+      const a=pts[seg-1], b=pts[seg];
       const f=(target-cum[seg-1])/((cum[seg]-cum[seg-1])||1);
-      const cx=lerp(s0.x,s1.x,f), cy=lerp(s0.y,s1.y,f);
-      let tx=s1.x-s0.x, ty=s1.y-s0.y; const tm=Math.hypot(tx,ty)||1; tx/=tm; ty/=tm;
-      const nx=-ty, ny=tx, rot=Math.atan2(ty,tx);
-      const fade=(0.74+0.26*(1-n/pawN))*k;
-      // 掌垫：墨块 + 一点朱色肉垫，明确"这是兽掌按过"
-      ctx.globalAlpha=fade*0.92; ctx.fillStyle=INK;
-      ctx.beginPath(); ctx.ellipse(cx,cy,cross?10:13,cross?14:8,rot,0,6.2832); ctx.fill();
-      ctx.globalAlpha=fade*0.60; ctx.fillStyle=hex;
-      ctx.beginPath(); ctx.ellipse(cx+tx*2,cy+ty*2,cross?5:6,cross?7:4,rot,0,6.2832); ctx.fill();
-      // 三趾：
-      // cross 直抓 = 掌根一点、三趾朝法向扇形横张，趾短而粗，末端外钩 → 一个横张的兽掌印
-      // rake  横扫 = 三趾从掌根沿切向拖长、扇形微张，末端回钩 → 三道带钩的刮痕，不是平行剑气
-      const rootSpread=cross?10:5;
-      const tipSpread =cross?27:16;
-      const reach     =cross?(j=>j===0?24:19):(j=>j===0?49:41);
-      for(let j=-1;j<=1;j++){
-        const bx=cx+nx*j*rootSpread, by=cy+ny*j*rootSpread;
-        const R=reach(j);
-        const ex=cx+tx*R+nx*j*tipSpread, ey=cy+ty*R+ny*j*tipSpread;
-        const hx=ex+nx*j*11-tx*5, hy=ey+ny*j*11-ty*5;
-        ctx.globalAlpha=fade*(j===0?1:0.90);
-        ctx.strokeStyle=INK;
-        ctx.lineWidth=(j===0?5.6:4.4);
-        ctx.beginPath();
-        ctx.moveTo(bx,by);
-        ctx.quadraticCurveTo((bx+ex)*0.5+nx*j*4,(by+ey)*0.5+ny*j*4, ex,ey);
-        ctx.quadraticCurveTo(ex+nx*j*7,ey+ny*j*7, hx,hy);
-        ctx.stroke();
-        // 只有爪尖那一点朱砂，作为"兽"的识别色；不画整条朱线，免得像剑气
-        ctx.globalAlpha=fade*(j===0?0.95:0.70);
-        ctx.strokeStyle=hex; ctx.lineWidth=(j===0?3.0:2.2);
-        ctx.beginPath(); ctx.moveTo(ex+nx*j*2,ey+ny*j*2); ctx.lineTo(hx,hy); ctx.stroke();
-      }
+      let tx=b.x-a.x, ty=b.y-a.y;
+      const m=Math.hypot(tx,ty)||1;
+      P.push({x:lerp(a.x,b.x,f), y:lerp(a.y,b.y,f), tx:tx/m, ty:ty/m});
     }
+    // 笔身半宽：入笔 0.55 → 三成处最厚 1.0 → 收笔出锋收成尖
+    // 半宽：爪是「割」不是「刷」，整条痕只有十来个像素宽。
+    // 以前按 mk.w 直接放大到三倍多，画出来是一片黑叶子，不像爪。
+    const W0=Math.max(3.2,(mk.w||3)*1.75);
+    const half=function(t){
+      const w=t<0.26 ? 0.30+0.70*(t/0.26) : Math.pow(Math.max(0,1-(t-0.26)/0.74),0.55);
+      return W0*w;
+    };
+    const L=[],R=[];
+    for(let i=0;i<P.length;i++){
+      const p=P[i], w=half(i/(P.length-1));
+      L.push({x:p.x-p.ty*w, y:p.y+p.tx*w});
+      R.push({x:p.x+p.ty*w, y:p.y-p.tx*w});
+    }
+    ctx.lineCap='round'; ctx.lineJoin='round';
+    // 墨身：一笔实心的撇
+    ctx.beginPath();
+    ctx.moveTo(L[0].x,L[0].y);
+    for(let i=1;i<L.length;i++) ctx.lineTo(L[i].x,L[i].y);
+    for(let i=R.length-1;i>=0;i--) ctx.lineTo(R[i].x,R[i].y);
+    ctx.closePath();
+    ctx.globalAlpha=0.90*k; ctx.fillStyle=INK; ctx.fill();
+    // 飞白：笔身里一道断续的纸色浅痕——干笔擦过，墨没吃满。
+    // 只留一道：两道并排会被看成「缝线」，比不加还吵。
+    ctx.strokeStyle=PAPER; ctx.lineWidth=Math.max(0.8,W0*0.16);
+    ctx.setLineDash([W0*1.3,W0*2.0]);
+    ctx.globalAlpha=0.22*k;
+    ctx.beginPath();
+    for(let i=0;i<P.length;i++){
+      const p=P[i], t=i/(P.length-1);
+      const d=0.30*half(t);
+      const x=p.x-p.ty*d, y=p.y+p.tx*d;
+      if(i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 笔尖一点朱砂：只走最后一小截，贴着出锋的一侧——是「爪尖的锋」，不是一道红线
+    const i0=Math.max(1,Math.round(P.length*0.88));
+    ctx.globalAlpha=0.60*k; ctx.strokeStyle=hex; ctx.lineWidth=Math.max(1.2,W0*0.16);
+    ctx.beginPath();
+    for(let i=i0;i<P.length;i++){
+      const p=P[i], t=i/(P.length-1);
+      const d=half(t)*0.48;
+      const x=p.x-p.ty*d, y=p.y+p.tx*d;
+      if(i>i0) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+    }
+    ctx.stroke();
   }
 
   // 箭痕 / 爪痕
@@ -2684,9 +2862,7 @@ function render(){
     const k=mk.life/mk.max;
     ctx.save();
     if(mk.clawMark){
-      // 兽爪印：沿痕每隔一段落一"掌"，一掌三趾从掌根扇形张开、末端带钩。
-      // cross（直抓）＝趾横张、掌印横向排开；rake（横扫）＝趾顺行进方向纵拖带钩。
-      drawClawPawMark(mk,k);
+      drawClawStroke(mk,k);
       ctx.restore();
       continue;
     }
@@ -3217,6 +3393,9 @@ function render(){
   }
   ctx.restore();
 
+  // 屏幕外还有怪：边缘给一个小墨三角指方向
+  drawOffscreenMarks();
+
   // 场地界栏画在屏幕层：它是「纸的边」，不该跟着镜头跑
   drawPaperFrame();
 
@@ -3227,8 +3406,20 @@ function render(){
     ctx.restore();
   }
 
+  // 大招演出与演出光效画的是**世界坐标**（以角色为原点），必须套同一份世界变换。
+  // 以前这一块被挪到了屏幕层、外面那层 translate(-camX,-camY) 丢了：
+  // 坐标是世界的、画布是屏幕的，人站在场地中央（世界 1241,690）时，
+  // 大招就「在屏幕右下角炸」——右下角正是角色世界坐标在屏幕上的位置。
+  // 震屏偏移用本帧缓存下来的那一份，跟世界层同一个数，否则演出会和场地错开几像素。
+  ctx.save();
+  if(S.ultZoom>1.001){
+    ctx.translate(W*0.5,H*0.5); ctx.scale(S.ultZoom,S.ultZoom); ctx.translate(-W*0.5,-H*0.5);
+  }
+  if(_shx||_shy) ctx.translate(_shx,_shy);
+  ctx.translate(-camX,-camY);
   drawUltFx();
   drawUltShow();
+  ctx.restore();
   drawUI();
   drawStageCard();
   drawTutCard();
@@ -3244,6 +3435,132 @@ function render(){
 /* 场地边界：一条「纸边」，不是墙。
    只画在真正看得见的那几面上——人贴在场地左边时，界栏就在屏幕左边；
    人在场地中间时，四面界栏都在屏幕外，不该画，画了就是凭空多出几道线。 */
+/* ================= 地形：山石 =================
+   地形以前只是背景上的一道皴，人从山体里穿过去也没事。
+   现在石头是真挡路的，画法就得从「远山的一笔」换成「立在场地里的石头」：
+   有投影、有皴、有受光的顶面，看着才知道这块地方不能走。 */
+function rockPoly(k){
+  const n=15, pts=[];
+  const squash=k.h/k.r;
+  for(let i=0;i<n;i++){
+    const a=i/n*6.2832;
+    // 半径按角度起伏：石头有棱有面，不是个正圆
+    const wob=1+0.15*Math.sin(a*3+k.seed)+0.085*Math.sin(a*5.3+k.seed*2.1)
+               +0.045*Math.sin(a*8.7+k.seed*3.3);
+    const r=k.r*wob;
+    pts.push({x:k.x+Math.cos(a)*r, y:k.y+Math.sin(a)*r*squash*0.94});
+  }
+  return pts;
+}
+/* 山石是静止的：每关烤一次到离屏画布，之后每帧只 drawImage 一张图。
+   以前每帧要重算 7 块石头的渐变 + 多边形 + 裁剪 + pattern 填充，光这一项就吃掉大半帧。 */
+let rockCv=null;
+function bakeRocks(){
+  const w=Math.max(2,Math.round(MW)), h=Math.max(2,Math.round(MH));
+  if(!rockCv) rockCv=document.createElement('canvas');
+  if(rockCv.width!==w || rockCv.height!==h){ rockCv.width=w; rockCv.height=h; }
+  const c=rockCv.getContext('2d');
+  c.setTransform(1,0,0,1,0,0);
+  c.clearRect(0,0,w,h);
+  drawRocks(c);
+}
+function drawRocks(c){
+  // 允许传进来：烤图时用离屏画布，不污染主画布。
+  // 注意不能写 window.ctx——顶层 const 是词法绑定，不挂在 window 上，
+  // 那样取到的是 undefined，启动首帧就会在这里抛异常（画面变成「这一帧出错」）。
+  const cc=c||ctx;
+  if(!S.rocks || !S.rocks.length) return;
+  for(const k of S.rocks){
+    const pts=rockPoly(k);
+    cc.save();
+    // 投影：石头是立在地上的
+    cc.globalAlpha=0.15; cc.fillStyle=INK;
+    cc.beginPath();
+    cc.ellipse(k.x+k.r*0.09,k.y+k.h*0.70,k.r*1.08,k.h*0.38,0,0,6.2832);
+    cc.fill();
+    // 石身：上淡下浓，像一遍墨从顶上泼下来
+    const g=cc.createLinearGradient(k.x,k.y-k.h,k.x,k.y+k.h);
+    g.addColorStop(0,'#9a948a');
+    g.addColorStop(0.40,'#605c55');
+    g.addColorStop(1,'#2e2c28');
+    cc.globalAlpha=0.93; cc.fillStyle=g;
+    cc.beginPath();
+    pts.forEach((p,i)=> i?cc.lineTo(p.x,p.y):cc.moveTo(p.x,p.y));
+    cc.closePath(); cc.fill();
+    // 墨边：压住轮廓，石头才「实」
+    cc.globalAlpha=0.52; cc.strokeStyle=INK; cc.lineWidth=1.7; cc.stroke();
+    // 皴：几道顺着石头走向的短笔
+    cc.globalAlpha=0.28; cc.strokeStyle=INK; cc.lineWidth=1.15; cc.lineCap='round';
+    for(let i=0;i<5;i++){
+      const y=k.y-k.h*0.52+k.h*1.02*((i+1)/6);
+      const w=k.r*(0.28+0.24*Math.sin(i*2.1+k.seed));
+      const x0=k.x-w*0.66+Math.sin(i*1.7+k.seed)*k.r*0.12;
+      cc.beginPath();
+      cc.moveTo(x0,y);
+      cc.quadraticCurveTo(x0+w*0.5,y-3.2,x0+w,y+1.8);
+      cc.stroke();
+    }
+    // 顶面受光：纸色沿上缘扫一道，石头就有体积了
+    cc.globalAlpha=0.24; cc.strokeStyle=PAPER; cc.lineWidth=2.6;
+    cc.beginPath();
+    cc.ellipse(k.x,k.y-k.h*0.16,k.r*0.62,k.h*0.50,0,Math.PI*1.10,Math.PI*1.90);
+    cc.stroke();
+    // 皴面：把导入的石头纹理裁进这块石头的轮廓里。
+    // 注意先 translate 到石头中心再填一个足够大的矩形——
+    // 如果在世界坐标里直接 fillRect，平移会把填充区一起挪走，石头就会一半有纹一半没有。
+    const ps=patOf('stone',cc);
+    if(ps){
+      cc.save();
+      cc.beginPath();
+      pts.forEach((p,i)=> i?cc.lineTo(p.x,p.y):cc.moveTo(p.x,p.y));
+      cc.closePath(); cc.clip();
+      cc.globalAlpha=0.30;
+      cc.globalCompositeOperation='overlay';
+      cc.translate(k.x-k.seed*6.3, k.y-k.seed*3.9);
+      cc.fillStyle=ps;
+      cc.fillRect(-k.r*2.2,-k.h*2.2,k.r*4.4,k.h*4.4);
+      cc.restore();
+    }
+    // 落地的一线深色：把石头「坐」进纸里
+    cc.globalAlpha=0.20; cc.strokeStyle=INK; cc.lineWidth=2.2;
+    cc.beginPath();
+    cc.ellipse(k.x,k.y+k.h*0.55,k.r*0.78,k.h*0.20,0,Math.PI*0.12,Math.PI*0.88);
+    cc.stroke();
+    cc.restore();
+  }
+}
+
+/* ================= 导入的水墨素材 =================
+   assets/ink.png（墨晕）与 assets/stone.png（皴面）是生成好之后导进来的位图，
+   不再靠代码一笔一笔画。用法只有两种：平铺当纸面水渍、裁剪后当石头表面。
+   加载失败不影响任何玩法——只是少一层质感，所以不抛错、不阻塞启动。 */
+const TEX={ink:null, stone:null};
+const _pat={ink:null, stone:null};
+(function loadTex(){
+  const mk=function(src,key){
+    const im=new Image();
+    im.onload=function(){
+      TEX[key]=im; _pat[key]=null;
+      // 素材是异步到的：到货以后要把已经烤好的那两层重烤一遍，
+      // 否则开局第一帧烤的图里永远没有纹理。
+      if(key==='ink' && typeof buildPaper==='function') buildPaper();
+      if(key==='stone' && typeof bakeRocks==='function') bakeRocks();
+    };
+    im.onerror=function(){ TEX[key]=null; };
+    im.src=src;
+  };
+  mk('assets/ink.png','ink');
+  mk('assets/stone.png','stone');
+})();
+function patOf(key,c){
+  if(_pat[key]) return _pat[key];
+  const im=TEX[key];
+  if(!im) return null;
+  const p=(c||ctx).createPattern(im,'repeat');
+  _pat[key]=p;
+  return p;
+}
+
 function drawFieldBorder(){
   const bx0=EDGE, bx1=MW-EDGE, by0=EDGE, by1=MH-EDGE;
   ctx.save();
@@ -3451,14 +3768,14 @@ function guardState(){
   // 字本身也要兜底：一旦 S.zi / S.morph 坏了，玩家身上就什么都没有
   if(!S.zi || !S.zi.name) S.zi=ZI.sword;
   if(!isFinite(S.morph)) S.morph=0;
-  if(!isFinite(P.x)||!isFinite(P.y)){ P.x=W*0.32; P.y=H*0.62; }
+  if(!isFinite(P.x)||!isFinite(P.y)){ P.x=MW*0.5; P.y=MH*0.5; }
   if(!isFinite(P.face.x)||!isFinite(P.face.y)||(P.face.x===0&&P.face.y===0)) P.face={x:1,y:0};
-  P.x=clamp(P.x,26,W-26); P.y=clamp(P.y,26,H-26);
+  P.x=clamp(P.x,EDGE+4,MW-EDGE-4); P.y=clamp(P.y,EDGE+4,MH-EDGE-4);
   if(!isFinite(S.hp)) S.hp=1;
   if(!isFinite(S.ink)) S.ink=0;
   if(!isFinite(S.t)) S.t=0;
   for(const e of S.enemies){
-    if(!isFinite(e.x)||!isFinite(e.y)){ e.x=W*0.62; e.y=H*0.46; }
+    if(!isFinite(e.x)||!isFinite(e.y)){ e.x=MW*0.62; e.y=MH*0.46; }
     if(!isFinite(e.hp)) e.hp=0;
     if(!isFinite(e.timer)) e.timer=0.6;
   }

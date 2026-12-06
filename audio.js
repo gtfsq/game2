@@ -39,6 +39,55 @@ function tone(freq,dur,gain,type){
 }
 function buzz(ms){ if(!sfxOn) return; if(navigator.vibrate) try{navigator.vibrate(ms);}catch(e){} }
 
+/* ================= 金属与雷：两个专门合成的音色 =================
+   「剑要像剑」不是把音量调大就行——剑是金属，金属的声音靠两件事：
+     ① 不成整数比的泛音簇（1 : 2.76 : 5.40 : 8.93…，钟/镲就是这么响的）
+     ② 高频衰减比低频快得多，所以听起来是「叮——」然后只剩余韵
+   一个正弦无论怎么扫频都做不出这个，必须叠泛音。 */
+function metalRing(f0,dur,gain,bright){
+  if(!sfxOn) return;
+  const ac=audio(); if(!ac) return;
+  const now=ac.currentTime;
+  const parts=[1,2.76,5.40,8.93,13.34];
+  for(let i=0;i<parts.length;i++){
+    const o=ac.createOscillator();
+    o.type=i<2?'triangle':'sine';
+    const f=f0*parts[i];
+    if(f>ac.sampleRate*0.45) continue;              // 超过奈奎斯特就别硬上
+    o.frequency.setValueAtTime(f,now);
+    o.frequency.exponentialRampToValueAtTime(f*0.982,now+dur);
+    const g=ac.createGain();
+    const a=gain*Math.pow(0.50,i)*(bright===undefined?1:bright);
+    g.gain.setValueAtTime(Math.max(0.0008,a),now);
+    g.gain.exponentialRampToValueAtTime(0.0006,now+Math.max(0.03,dur*(1-i*0.13)));
+    o.connect(g); g.connect(ac.destination);
+    o.start(now); o.stop(now+dur+0.03);
+  }
+}
+/* 低频噪声：雷的「轰」。bandpass 做不出那种胸腔感的闷响，要低通。 */
+function lowRumble(dur,gain,cut,delay){
+  if(!sfxOn) return;
+  const ac=audio(); if(!ac) return;
+  const t0=ac.currentTime+(delay||0);
+  const n=Math.max(1,Math.floor(ac.sampleRate*dur));
+  const buf=ac.createBuffer(1,n,ac.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<n;i++){
+    const t=i/n;
+    // 前 6% 是起音，之后缓慢衰减——雷不是「砰」一下就没了，是滚很久
+    const env=t<0.06?(t/0.06):Math.pow(1-(t-0.06)/0.94,1.5);
+    d[i]=(Math.random()*2-1)*env;
+  }
+  const src=ac.createBufferSource(); src.buffer=buf;
+  const lp=ac.createBiquadFilter(); lp.type='lowpass';
+  lp.frequency.setValueAtTime(cut,ac.currentTime);
+  lp.frequency.exponentialRampToValueAtTime(Math.max(40,cut*0.35),t0+dur);
+  lp.Q.value=0.7;
+  const g=ac.createGain(); g.gain.setValueAtTime(gain,ac.currentTime);
+  src.connect(lp); lp.connect(g); g.connect(ac.destination);
+  src.start(t0);
+}
+
 /* ================= 音效库 =================
    全部用 tone / noiseBurst 拼，不加载任何外部资源。
    按「什么时候响」命名，不按波形命名 —— 想加新事件照着写一条就行。
@@ -58,6 +107,12 @@ const SFX={
     else if(mode==='claw'||mode==='fang'){ noiseBurst(0.08,2300,800,0.045); }
     else if(mode==='thunder'){ noiseBurst(0.10,760,220,0.05); }
     else if(mode==='horn'){ noiseBurst(0.09,900,300,0.05); tone(110,0.10,0.05,'triangle'); }
+    else if(mode==='boomerang'||mode==='blade'){
+      // 剑：一记「唰」+ 藏在里面的钢音。只给气流声就是挥棒子，不是挥剑。
+      noiseBurst(0.11,3600,760,0.048);
+      noiseBurst(0.05,6200,2600,0.020);
+      metalRing(2450,0.10,0.014,1.0);
+    }
     else noiseBurst(0.07,1600,650,0.038);
   },
   hit(dmg,kind){
@@ -67,15 +122,18 @@ const SFX={
     if(kind==='thunder'||kind==='burst'){
       tone(big?92:130,0.09,big?0.085:0.055,'square');
       noiseBurst(0.075,2400,360,big?0.065:0.042);
-    }else if(kind==='fang'||kind==='horn'||kind==='claw'){
+    }else if(kind==='fang'||kind==='horn'||kind==='claw'||kind==='clawBurst'||kind==='basic'){
+      // 兽：皮肉闷响 + 一点点骨头的高频，不是金属
       tone(big?110:165,0.075,big?0.075:0.048,'sawtooth');
       noiseBurst(0.06,900,240,big?0.055:0.034);
     }else if(kind==='wave'||kind==='wind'){
       tone(big?180:260,0.065,big?0.06:0.038,'sine');
       noiseBurst(0.055,1500,520,big?0.045:0.026);
     }else{
-      tone(big?140:205,0.06,big?0.075:0.045,'triangle');
-      noiseBurst(0.045,big?1200:2100,420,big?0.05:0.028);
+      // 剑/弓/阵：金属交击。这是全场最常响的一声，必须脆。
+      metalRing(big?1450:2150, big?0.20:0.14, big?0.040:0.030, big?0.86:1.0);
+      noiseBurst(big?0.055:0.040, big?3200:4800, big?900:1600, big?0.050:0.032);
+      tone(big?150:230,0.055,big?0.048:0.030,'triangle');
     }
   },
   kill(chain){
@@ -113,14 +171,23 @@ const SFX={
   heal(){ tone(700,0.20,0.06,'sine'); tone(1050,0.18,0.03,'sine'); },
   teleport(){ noiseBurst(0.09,2600,700,0.04); tone(1200,0.07,0.02,'sine'); },
   curse(){ if(gate('curse',120)){ tone(240,0.16,0.045,'sine'); noiseBurst(0.10,900,300,0.035); } },
-  thunder(){ if(gate('thunder',90)){ noiseBurst(0.14,1800,400,0.05); tone(120,0.12,0.05,'square'); } },
-  // 真正劈下来的那一下：裂帛般的高频 + 低频闷雷 + 一记迟到的回声
+  // 起手那一声：雷还没落，先有「电荷在攒」的嘶声，别用闷响糊过去
+  thunder(){
+    if(!gate('thunder',90)) return;
+    noiseBurst(0.16,5200,1400,0.030);
+    tone(150,0.14,0.038,'sawtooth');
+    lowRumble(0.22,0.026,180,0);
+  },
+  // 真正劈下来的那一下：先「裂」再「轰」。
+  // 雷的听感 = 极短的高频裂口 + 长低频轰鸣 + 一记迟到的回声。
+  // 三段缺一段就变成「啪」或者「嗡」，都不是雷。
   thunderStrike(){
     if(!gate('thunderStrike',75)) return;
-    noiseBurst(0.07,5200,900,0.075);
-    noiseBurst(0.24,520,90,0.055);
-    tone(74,0.28,0.075,'sawtooth');
-    setTimeout(function(){ tone(96,0.22,0.030,'sine'); },95);
+    noiseBurst(0.035,9000,3200,0.105);      // 裂：最前面那一下，极短极亮
+    noiseBurst(0.10,4200,700,0.070);        // 撕裂的尾巴
+    lowRumble(0.62,0.085,260,0);            // 轰：低频，滚很久
+    tone(52,0.34,0.085,'sine');             // 次低频：胸腔那一下
+    setTimeout(function(){ lowRumble(0.40,0.030,140,0); },150);  // 回声
   },
   ultCast(){
     noiseBurst(0.32,900,120,0.075);
@@ -182,139 +249,3 @@ const SFX={
   wind(){ if(gate('wind',110)) noiseBurst(0.10,1100,320,0.03); },
   arrayPlace(){ if(gate('arrayPlace',120)){ tone(190,0.22,0.06,'sine'); noiseBurst(0.12,700,240,0.045); } }
 };
-
-
-
-/* 按当前式直接生成轨迹：不依赖手绘，所以永远打得准 */
-function templatePts(kind,ux,uy,L,amp){
-  const pts=[];
-  const px=-uy, py=ux;
-  const off=S.zi.off*0.35;
-  const ox=S.player.x+ux*off, oy=S.player.y+uy*off;
-  // 直是一条细线，最容易「差一点点」——单独放长一档。
-  // 放在这里而不是调用处，是为了让准星和真打出去的长度永远一致
-  if(kind==='line') L*=1.28;
-  if(kind==='ring'){
-    // 环：以自己为心绕一圈，回到起点，刀能顺着圆回来
-    const R=Math.max(58,L*0.36), N=30, a0=Math.atan2(uy,ux);
-    for(let i=0;i<=N;i++){
-      const ang=a0+i/N*Math.PI*2;
-      pts.push({x:S.player.x+Math.cos(ang)*R, y:S.player.y+Math.sin(ang)*R});
-    }
-    return pts;
-  }
-  const N=24;
-  for(let i=0;i<=N;i++){
-    const t=i/N;
-    let o=0;
-    if(kind==='arc') o=4*amp*t*(1-t);
-    else if(kind==='wave') o=amp*Math.sin(2*Math.PI*2*t);
-    pts.push({x:ox+ux*L*t+px*o, y:oy+uy*L*t+py*o});
-  }
-  return pts;
-}
-
-/* 沿式的振幅：弧是拱高，波是摆幅 */
-function shiAmp(kind,L){
-  if(kind==='arc') return L*0.30;
-  if(kind==='wave') return L*0.17;
-  return 0;
-}
-
-/* 轨迹上的点不许跑到控制面板底下，也不许出屏 */
-function clampToField(q){
-  q.x=clamp(q.x,52,W-52);
-  q.y=clamp(q.y,52,H-52);
-  return q;
-}
-/* 兽是「人真的站过去」，落点不能压在控制面板底下 */
-function clampBody(q){
-  q.x=clamp(q.x,52,Math.max(160,Math.min(W-52,ctrlRect().x-26)));
-  q.y=clamp(q.y,52,H-52);
-  return q;
-}
-
-/* ===== 鬼 · 布点 =====
-   鬼不掷出任何东西，也不移动。它在线路上「放」点：式决定放几个、摆成什么形状。
-   返回的是稀疏的节点数组（不是连续曲线），下游 strike/gustPts/hexMark 会按节点各炸一圈。 */
-function nodePts(kind,ux,uy){
-  const p=S.player, px=-uy, py=ux;
-  const a=aimPoint();
-  const L=Math.hypot(a.x-p.x,a.y-p.y)||160;
-  const out=[];
-  if(kind==='line'){
-    // 一点：全压在准星上。最准、最集中
-    out.push({x:a.x,y:a.y});
-  }else if(kind==='arc'){
-    // 三点张手：以准星为心向两侧张开，把一条走廊掐住
-    const sp=L*0.66;
-    for(let i=-1;i<=1;i++){
-      const o=i*sp;
-      out.push({x:a.x+px*o-ux*Math.abs(i)*30, y:a.y+py*o-uy*Math.abs(i)*30});
-    }
-  }else if(kind==='wave'){
-    // 五点铺路：从脚下一路铺到准星，左右交替，铺满一条线
-    for(let i=0;i<5;i++){
-      const t=0.30+i*0.32;                 // 一路铺到准星外头
-      const o=(i%2?-1:1)*L*0.36;
-      out.push({x:p.x+ux*L*t+px*o, y:p.y+uy*L*t+py*o});
-    }
-  }else{
-    // 六点围身：绕自己一圈，贴脸的东西全都照顾到
-    const R=Math.max(120,L*0.70);
-    const a0=Math.atan2(uy,ux);
-    for(let i=0;i<6;i++){
-      const ang=a0+i/6*Math.PI*2;
-      out.push({x:p.x+Math.cos(ang)*R, y:p.y+Math.sin(ang)*R});
-    }
-  }
-  // 落点会「咬」住附近的人：鬼是布点，不是盲放，差一点就该点到他身上
-  const used=new Set();
-  for(const q of out){
-    let best=null, bd=140;
-    for(const e of S.enemies){
-      if(e.dead||used.has(e.id)) continue;
-      const d=Math.hypot(e.x-q.x,e.y-q.y);
-      if(d<bd){ bd=d; best=e; }
-    }
-    if(best){ q.x=best.x; q.y=best.y; used.add(best.id); }
-  }
-  return out.map(clampToField);
-}
-
-/* ===== 兽 · 现身 =====
-   轨迹就是身体要走的路。一步能到的距离，式决定怎么走：
-   直冲穿过 / 绕行侧切 / 三段折跳 / 绕一圈回身。 */
-function bodyPts(kind,ux,uy,lvl){
-  const p=S.player, px=-uy, py=ux;
-  // 一步能走多远：沿用这个字自己的射程，兽才不会被短手憋死
-  const r=REACH[S.zi.key]||REACH.sword;
-  const R=Math.max(140,W*(lvl>=2?r.b:r.p));
-  const out=[];
-  const N=kind==='ring'?16:12;
-  for(let i=0;i<=N;i++){
-    const t=i/N;
-    let ax=0, ay=0;   // 沿朝向
-    let bx=0, by=0;   // 沿侧向
-    if(kind==='line'){
-      ax=R*t;                        // 一条直线冲过去
-    }else if(kind==='arc'){
-      // 先压上再侧切：前半程就是一条直线（正面的敌人照样吃招），
-      // 过了半程才往侧面绕。以前一出发就往旁边拐，正面目标整条路都够不着。
-      if(t<0.5){ ax=R*(t*2)*0.62; }
-      else { ax=R*(0.62+(t-0.5)*2*0.30); bx=R*(t-0.5)*2*0.55; }
-    }else if(kind==='wave'){
-      // 三段折跳：三个落点，中间是跳过去的直线段
-      const seg=Math.min(2,Math.floor(t*3)), f=t*3-seg;
-      const dir=(seg%2?-1:1);
-      ax=R*(0.34+seg*0.33);
-      bx=dir*R*0.30*(1-Math.abs(f-0.5)*2)*1.0;
-    }else{
-      const ang=t*Math.PI*2;         // 绕一圈回到原地
-      ax=R*Math.sin(ang)*0.80;
-      bx=R*(1-Math.cos(ang))*0.52;
-    }
-    out.push({x:p.x+ux*ax+px*bx, y:p.y+uy*ax+py*bx});
-  }
-  return out.map(clampBody);
-}

@@ -511,6 +511,21 @@ function buildPaper(){
 
   /* 界栏：原来这两道线画在「纸」上，纸现在比屏幕大，跟着镜头跑会变成飘着的怪线。
      改成画在屏幕上（render 里 drawPaperFrame），这里只留一圈纸边的暗痕。 */
+
+  /* 纸上的水渍：导入的墨晕纹理在这里就烤进纸里。
+     以前是每帧对整张场地做一次 pattern 填充——两千多万像素，光这一项就够卡。
+     纸是静止的，纹理当然也该只在烤纸的时候画一次。 */
+  const pi=patOf('ink',g);
+  if(pi){
+    const s=2.4;                       // 放大铺：原尺寸会一眼看出 512 的重复格子
+    g.save();
+    g.globalAlpha=0.040;
+    g.scale(s,s);
+    g.fillStyle=pi;
+    g.fillRect(0,0,w/s+1,h/s+1);
+    g.restore();
+  }
+  g.globalAlpha=1;
 }
 
 /* 竖着拿手机时把画面整体转 90°。
@@ -621,7 +636,7 @@ const TUT_STEPS=[
    need:120, goal:function(){ return tutN('dist'); }},
   {k:'atk',  t:'打',   d:'点右下「普攻」，轨迹会飞出去。',
    need:3,   goal:function(){ return tutN('atk'); }},
-  {k:'shi',  t:'换式', d:'短按「换」换轨迹，长按「换」换字。',
+  {k:'shi',  t:'换',   d:'短按「换」换轨迹（式），长按「换」换字（武器）。',
    need:1,   goal:function(){ return tutN('shi'); }},
   {k:'hit',  t:'命中', d:'让轨迹扫过木桩，轨迹才是判定。',
    need:10,  goal:function(){ return tutN('hit'); }},
@@ -737,6 +752,8 @@ const S={
   job:JOB.ren, jobPick:'ren', owned:['sword'], borrow:null, menuMsg:'', stage:0, waveFrom:1,
   zi:ZI.sword, se:SE.zhu,
   style:'wave', morph:0, switchCool:0, atkPower:1,
+  // 换字连携（人）：{t:剩余秒数, key:换成哪把字}。t>0 时第一次技能吃加成
+  link:null,
   slots:{}, fireTick:0,
   reward:{open:false,kind:'rad',opts:[],t:0,stage:'pick',pendingRad:null}, pendingSpawn:false,
   hp:100, maxHp:100, invuln:0,
@@ -751,6 +768,8 @@ const S={
   lock:null, lockT:0,
   markTick:0, guardT:0, hasteT:0, hexTick:0,
   parts:[], floats:[], slashes:[], blots:[],
+  /* 地形山石：buildRocks() 每关重摆一次，resolveRocks() 每帧顶人顶怪 */
+  rocks:[],
   dash:null,
   /* 大招三套骨架：人留下的场、鬼埋下的点、兽扑出去的路 */
   zones:[], mines:[], pounce:null, flurry:null,
@@ -803,6 +822,61 @@ function layout(){
   if(paperCv && (paperCv.width!==Math.round(MW) || paperCv.height!==Math.round(MH))) buildPaper();
 }
 
+/* ================= 地形：山石 =================
+   背景上那些山以前纯装饰，人能从山体里走过去。这里给每关真摆一组石头，
+   位置写进 S.rocks，移动、冲刺、击退之后都要过一遍 resolveRocks。
+   石头只挡「走」，不挡技能——挡技能会让近战职业在石头堆里完全打不出伤害。 */
+function buildRocks(){
+  S.rocks=[];
+  const T=TERRAIN;
+  const want=Math.round(rand(T.count.min,T.count.max));
+  const cx=MW*0.5, cy=MH*0.5;      // 出生点：中心
+  let guard=0;
+  while(S.rocks.length<want && guard++<T.tries){
+    const r=rand(T.r.min,T.r.max);
+    const lo=T.margin+r, hiX=MW-T.margin-r, hiY=MH-T.margin-r;
+    if(hiX<=lo || hiY<=lo) break;                 // 场地太小，放不下就别硬塞
+    const x=rand(EDGE+lo,hiX-EDGE), y=rand(EDGE+lo,hiY-EDGE);
+    if(Math.hypot(x-cx,y-cy)<T.safeSpawn+r) continue;   // 出生点净空
+    let ok=true;
+    for(const o of S.rocks){
+      if(Math.hypot(x-o.x,y-o.y)<r+o.r+T.gap){ ok=false; break; }
+    }
+    if(!ok) continue;
+    // h 是「视觉高度」：石头不是正圆，画的时候按这个压扁/拉高
+    S.rocks.push({x,y,r,h:r*rand(0.82,1.06),seed:rand(0,97),lean:rand(-0.22,0.22)});
+  }
+  // 摆完立刻烤成一张图：石头是静止的，没道理每帧重算渐变、多边形和裁剪
+  bakeRocks();
+}
+
+/* 把实体从石头里顶出去。用「最短方向」推出，顶到边缘不会卡住；
+   推出后再夹一次场地，免得被顶出界栏。 */
+function resolveRocks(ent,rad){
+  if(!S.rocks || !S.rocks.length) return;
+  for(const k of S.rocks){
+    let dx=ent.x-k.x, dy=ent.y-k.y;
+    let d=Math.hypot(dx,dy);
+    const min=k.r+rad+TERRAIN.soft;
+    if(d>=min) continue;
+    if(d<0.0001){ dx=1; dy=0; d=1; }       // 正中心：随便挑一个方向推出去
+    const push=min-d;
+    ent.x+=dx/d*push;
+    ent.y+=dy/d*push;
+  }
+  ent.x=clamp(ent.x,EDGE+4,MW-EDGE-4);
+  ent.y=clamp(ent.y,EDGE+4,MH-EDGE-4);
+}
+/* 点到石头的最近距离（给 AI 判断「要不要绕」用） */
+function rockDist(x,y){
+  let best=1e9;
+  for(const k of S.rocks){
+    const d=Math.hypot(x-k.x,y-k.y)-k.r;
+    if(d<best) best=d;
+  }
+  return best;
+}
+
 /* ================= 墨迹绘制 ================= */
 function fillRibbon(pts,width,alpha,hex,grad){
   const n=pts.length;
@@ -850,7 +924,11 @@ function drawStrokeTinted(a,seg,alpha){
   const w=a.mirror?a.width*0.72:a.width;
   const n=seg.length;
   if(a.mode==='boomerang'){
-    drawSwordQiPath(seg,w*2.35,alpha*(a.mirror?0.62:0.95),a.hex);
+    // 剑气画多宽，判定就该有多宽：判定半宽是 width*0.6（见 hitAt 的 R），
+    // drawSwordQiPath 的 width 参数是**全宽**、剖面峰值 1.0，
+    // 所以这里给 width*1.2，峰值半宽正好 0.6*width。以前是 2.35，
+    // 画出来的剑气比真打到的地方宽一倍——看着削到了，其实没中。
+    drawSwordQiPath(seg,w*1.2,alpha*(a.mirror?0.62:0.95),a.hex);
     return;
   }
   // 色是底色：整条轨迹先被当前色染透，部首色只在上层叠三段。
@@ -897,6 +975,152 @@ function partial(a,s){
     }
   }
   return out;
+}
+
+/* ===== 轨迹模板：式决定「这条线长什么样」，三种职业各自落地 =====
+   人 → templatePts 一条连续的线；鬼 → nodePts 线上几个点；兽 → bodyPts 身体要走的路。
+   这三个函数以前被塞在 audio.js 末尾（跟音效混在一起），既不好找，
+   也留下了「用屏幕坐标夹世界坐标」的老写法。现在归位到攻击这一节。 */
+/* 按当前式直接生成轨迹：不依赖手绘，所以永远打得准 */
+function templatePts(kind,ux,uy,L,amp){
+  const pts=[];
+  const px=-uy, py=ux;
+  const off=S.zi.off*0.35;
+  const ox=S.player.x+ux*off, oy=S.player.y+uy*off;
+  // 直是一条细线，最容易「差一点点」——单独放长一档。
+  // 放在这里而不是调用处，是为了让准星和真打出去的长度永远一致
+  if(kind==='line') L*=1.28;
+  if(kind==='ring'){
+    // 环：以自己为心绕一圈，回到起点，刀能顺着圆回来
+    const R=Math.max(58,L*0.36), N=30, a0=Math.atan2(uy,ux);
+    for(let i=0;i<=N;i++){
+      const ang=a0+i/N*Math.PI*2;
+      pts.push({x:S.player.x+Math.cos(ang)*R, y:S.player.y+Math.sin(ang)*R});
+    }
+    return pts;
+  }
+  const N=24;
+  for(let i=0;i<=N;i++){
+    const t=i/N;
+    let o=0;
+    if(kind==='arc') o=4*amp*t*(1-t);
+    else if(kind==='wave') o=amp*Math.sin(2*Math.PI*2*t);
+    pts.push({x:ox+ux*L*t+px*o, y:oy+uy*L*t+py*o});
+  }
+  return pts;
+}
+
+/* 沿式的振幅：弧是拱高，波是摆幅 */
+function shiAmp(kind,L){
+  if(kind==='arc') return L*0.30;
+  if(kind==='wave') return L*0.17;
+  return 0;
+}
+
+/* 轨迹上的点不许跑到控制面板底下，也不许出屏 */
+function clampToField(q){
+  // 必须夹「场地」（MW/MH），不能夹屏幕（W/H）。
+  // 场地是屏幕的 1.94 倍，用 W/H 夹等于在屏幕上凭空立了一堵会跟着镜头走的墙：
+  // 人站在场地中央（世界 1221,604）时，屏幕框只有 1258×622，
+  // 每一个轨迹点都会被拉回 (1206,570)——鬼的五点会缩成一点，而且落在人身后。
+  q.x=clamp(q.x,EDGE,MW-EDGE);
+  q.y=clamp(q.y,EDGE,MH-EDGE);
+  return q;
+}
+/* 兽是「人真的站过去」，落点不能压在控制面板底下 */
+function clampBody(q){
+  // 同样是世界坐标，只能夹场地。
+  // 以前还夹了一个 ctrlRect().x-26——那是右侧按钮那一列的**屏幕**坐标，
+  // 拿它当世界坐标用，兽的整条路会被拽到屏幕右下角附近，
+  // 冲出去的距离从 251 缩到 0，看起来就是「兽不往前走」。
+  q.x=clamp(q.x,EDGE,MW-EDGE);
+  q.y=clamp(q.y,EDGE,MH-EDGE);
+  return q;
+}
+
+/* ===== 鬼 · 布点 =====
+   鬼不掷出任何东西，也不移动。它在线路上「放」点：式决定放几个、摆成什么形状。
+   返回的是稀疏的节点数组（不是连续曲线），下游 strike/gustPts/hexMark 会按节点各炸一圈。 */
+function nodePts(kind,ux,uy){
+  const p=S.player, px=-uy, py=ux;
+  const a=aimPoint();
+  const L=Math.hypot(a.x-p.x,a.y-p.y)||160;
+  const out=[];
+  if(kind==='line'){
+    // 一点：全压在准星上。最准、最集中
+    out.push({x:a.x,y:a.y});
+  }else if(kind==='arc'){
+    // 三点张手：以准星为心向两侧张开，把一条走廊掐住
+    const sp=L*0.66;
+    for(let i=-1;i<=1;i++){
+      const o=i*sp;
+      out.push({x:a.x+px*o-ux*Math.abs(i)*30, y:a.y+py*o-uy*Math.abs(i)*30});
+    }
+  }else if(kind==='wave'){
+    // 五点铺路：从脚下一路铺到准星，左右交替，铺满一条线
+    for(let i=0;i<5;i++){
+      const t=0.30+i*0.32;                 // 一路铺到准星外头
+      const o=(i%2?-1:1)*L*0.36;
+      out.push({x:p.x+ux*L*t+px*o, y:p.y+uy*L*t+py*o});
+    }
+  }else{
+    // 六点围身：绕自己一圈，贴脸的东西全都照顾到
+    const R=Math.max(120,L*0.70);
+    const a0=Math.atan2(uy,ux);
+    for(let i=0;i<6;i++){
+      const ang=a0+i/6*Math.PI*2;
+      out.push({x:p.x+Math.cos(ang)*R, y:p.y+Math.sin(ang)*R});
+    }
+  }
+  // 落点会「咬」住附近的人：鬼是布点，不是盲放，差一点就该点到他身上
+  const used=new Set();
+  for(const q of out){
+    let best=null, bd=140;
+    for(const e of S.enemies){
+      if(e.dead||used.has(e.id)) continue;
+      const d=Math.hypot(e.x-q.x,e.y-q.y);
+      if(d<bd){ bd=d; best=e; }
+    }
+    if(best){ q.x=best.x; q.y=best.y; used.add(best.id); }
+  }
+  return out.map(clampToField);
+}
+
+/* ===== 兽 · 现身 =====
+   轨迹就是身体要走的路。一步能到的距离，式决定怎么走：
+   直冲穿过 / 绕行侧切 / 三段折跳 / 绕一圈回身。 */
+function bodyPts(kind,ux,uy,lvl){
+  const p=S.player, px=-uy, py=ux;
+  // 一步能走多远：沿用这个字自己的射程，兽才不会被短手憋死
+  const r=REACH[S.zi.key]||REACH.sword;
+  const R=Math.max(140,W*(lvl>=2?r.b:r.p));
+  const out=[];
+  const N=kind==='ring'?16:12;
+  for(let i=0;i<=N;i++){
+    const t=i/N;
+    let ax=0, ay=0;   // 沿朝向
+    let bx=0, by=0;   // 沿侧向
+    if(kind==='line'){
+      ax=R*t;                        // 一条直线冲过去
+    }else if(kind==='arc'){
+      // 先压上再侧切：前半程就是一条直线（正面的敌人照样吃招），
+      // 过了半程才往侧面绕。以前一出发就往旁边拐，正面目标整条路都够不着。
+      if(t<0.5){ ax=R*(t*2)*0.62; }
+      else { ax=R*(0.62+(t-0.5)*2*0.30); bx=R*(t-0.5)*2*0.55; }
+    }else if(kind==='wave'){
+      // 三段折跳：三个落点，中间是跳过去的直线段
+      const seg=Math.min(2,Math.floor(t*3)), f=t*3-seg;
+      const dir=(seg%2?-1:1);
+      ax=R*(0.34+seg*0.33);
+      bx=dir*R*0.30*(1-Math.abs(f-0.5)*2)*1.0;
+    }else{
+      const ang=t*Math.PI*2;         // 绕一圈回到原地
+      ax=R*Math.sin(ang)*0.80;
+      bx=R*(1-Math.cos(ang))*0.52;
+    }
+    out.push({x:p.x+ux*ax+px*bx, y:p.y+uy*ax+py*bx});
+  }
+  return out.map(clampBody);
 }
 
 /* ---------- 部首：四个槽，位置决定改哪一段 ---------- */
@@ -1039,6 +1263,9 @@ function switchWeapon(k){
   applyBody(ratio);
   S.ink=Math.max(0,S.ink-SWITCH_INK);
   S.switchCool=0.48; S.morph=1;
+  // 人的换字连携：换完 3 秒内第一次技能吃 1.4 倍，并补一记新字的起手。
+  // 这条是「人」的职业特性——鬼靠布点、兽靠贴身，节奏在别处，所以只给人开。
+  if(S.job && S.job.key==='ren') S.link={t:LINK.window, key:k};
   S.atkBtn.cool=Math.max(S.atkBtn.cool,0.10);
   S.slashes.push({x:S.player.x,y:S.player.y,ang:Math.atan2(S.player.face.y,S.player.face.x),t:0,life:0.14});
   tone(520,0.10,0.05,'triangle');
@@ -1423,7 +1650,8 @@ function placeArray(pts,kind,lvl,base){
 function teleportTo(x,y){
   const p=S.player;
   const ox=p.x, oy=p.y;
-  const nx=clamp(x,26,W-26), ny=clamp(y,26,H-26);
+  // 场地比屏幕大：瞬移要夹在「场地」里，不是屏幕里。夹屏幕会让镜头一偏就传送到看不见的地方。
+  const nx=clamp(x,EDGE+4,MW-EDGE-4), ny=clamp(y,EDGE+4,MH-EDGE-4);
   if(Math.hypot(nx-ox,ny-oy)<4) return;
   S.slashes.push({x:ox,y:oy,ang:Math.atan2(ny-oy,nx-ox),t:0,life:0.2,ghost:true});
   S.parts.push({x:ox,y:oy,ring:true,r:5,max:42,life:0.28,t:0,hex:S.se.hex});
@@ -1586,11 +1814,15 @@ function addClawStack(e,dmg,hex){
 }
 /* 划一道爪痕：即刻判定沿痕的敌人 + 在地上留一条会持续割人的痕 */
 function layClawMark(pts,dmg,hex,life,width,stroke){
-  // 痕钳在场地内，避免划出屏幕外留一截断线在黑边里
-  pts=pts.map(function(p){ return {x:clamp(p.x,12,W-12),y:clamp(p.y,12,H-12)}; });
+  // 痕钳在场地内，避免划出场地外留一截断线在黑边里。
+  // 注意：这里必须是 MW/MH（场地），不是 W/H（屏幕）——夹屏幕会把爪痕判定整体挪位，
+  // 镜头一偏，画出来的痕和打到的位置就对不上了。
+  pts=pts.map(function(p){ return {x:clamp(p.x,EDGE,MW-EDGE),y:clamp(p.y,EDGE,MH-EDGE)}; });
   const mk={pts:pts.slice(),life:life,max:life,hex:hex,clawMark:true,
     dmg:dmg,stack:true,w:width||3,markTick:0,
-    // stroke 决定爪印形态：cross=横爪（爪印横张，直抓用）/ rake=纵爪（爪印纵拖，横扫用）
+    // stroke 现在只作语义标记（cross=直抓 / rake=横扫），绘制已统一成一笔带锋的墨痕，
+    // 见 render.js 的 drawClawStroke。留着它是因为技能数据里按招式传了不同值，
+    // 以后要重新分形态时不用再改一遍调用点。
     stroke:stroke||'rake'};
   S.marks.push(mk);
   if(S.marks.length>14) S.marks.shift();
@@ -1640,7 +1872,7 @@ function clawPts(pts,kind,lvl){
   }
 
   if(kind==='ring'){
-    // 环：原地转身，一圈"横张的爪印"围身——每一爪横着张开，四面都照顾到
+    // 环：原地转身，一圈墨痕围身——一笔绕回来，收笔出锋，四面都照顾到
     const R=big?112:92, ring=[];
     for(let i=0;i<=24;i++){
       const a=i/24*Math.PI*2;
@@ -1654,9 +1886,9 @@ function clawPts(pts,kind,lvl){
   }
 
   if(kind==='line'){
-    // 直抓：一条主痕，爪印"横张"着往前排——像利爪直直抓过去留下的一串掌印。
-    // 只有一道 trace，靠 mark 内部的爪印簇体现"三趾"，不再是三条平行剑气。
-    layClawMark(pts,base*1.15*(big?1:0.88),se.hex,life,3,'cross');
+    // 直抓：一条主痕，一笔直直割出去——起笔顿、收笔出锋。
+    // 只有一道 trace：爪是「割」，不是三条平行剑气。
+    layClawMark(pts,base*(big?0.96:0.82),se.hex,life,3,'cross');
     S.slashes.push({x:ox,y:oy,ang:Math.atan2(uy,ux),t:0,life:0.22,claw:true,r:30,wk:'claw'});
     S.shake=Math.max(S.shake,6);
     noiseBurst(0.1,2400,900,0.05);
@@ -1664,7 +1896,7 @@ function clawPts(pts,kind,lvl){
   }
 
   if(kind==='wave'){
-    // 波：三道短痕，爪印"纵向拖出"带钩，一段一段扇过去——和直抓的横张掌印明显不同
+    // 波：三道短痕，一段一段扇过去——三道并列，正好是爪耙过的样子
     const segs=3;
     for(let i=0;i<segs;i++){
       const a=Math.round(N*i/segs), b=Math.round(N*(i+1)/segs);
@@ -1679,7 +1911,7 @@ function clawPts(pts,kind,lvl){
     return;
   }
 
-  // 弧：一条弧痕，爪印纵拖带钩，沿弧线扫过去——横扫感，与直抓的横张掌印截然不同
+  // 弧：一条长弧，沿弧线扫过去——横扫的写法，和直抓的直笔一眼能分开
   layClawMark(pts,base*1.30,se.hex,life,3.2,'rake');
   S.slashes.push({x:ox,y:oy,ang:Math.atan2(uy,ux),t:0,life:0.24,claw:true,r:34,wk:'claw'});
   S.shake=Math.max(S.shake,7);
@@ -2314,14 +2546,22 @@ function spawnWave(){
   for(let i=0;i<nSpawn;i++){
     const t=ETYPE[mix[i]];
     let x=0,y=0,tries=0;
+    /* 刷在「镜头外一圈」，不是场地边缘。
+       场地是屏幕的 1.94 倍：刷在场地边缘，等于刷在半屏之外——玩家看不见，
+       怪还得走上好几秒才进画面，这就是「找不到怪」。贴着镜头刷，
+       一秒之内就会走进来，而且永远不会凭空出现在视野正中。 */
+    const out=110;                       // 出屏多远（正好一步跨进来的距离）
     do{
       const side=Math.floor(rand(0,4));
-      if(side===0){ x=rand(EDGE+20,MW-EDGE-20); y=EDGE-30; }
-      else if(side===1){ x=MW-EDGE+30; y=rand(EDGE+20,MH-EDGE-20); }
-      else if(side===2){ x=rand(EDGE+20,MW-EDGE-20); y=MH-EDGE+30; }
-      else { x=EDGE-30; y=rand(EDGE+20,MH-EDGE-20); }
+      if(side===0){ x=rand(camX,camX+W); y=camY-out; }
+      else if(side===1){ x=camX+W+out; y=rand(camY,camY+H); }
+      else if(side===2){ x=rand(camX,camX+W); y=camY+H+out; }
+      else { x=camX-out; y=rand(camY,camY+H); }
+      // 镜头已经顶到场地边时，落到纸边外就停住：看起来是「从纸边爬进来」
+      x=clamp(x,EDGE-30,MW-EDGE+30);
+      y=clamp(y,EDGE-30,MH-EDGE+30);
       tries++;
-    }while(tries<20 && Math.hypot(x-S.player.x,y-S.player.y)<160);
+    }while(tries<20 && Math.hypot(x-S.player.x,y-S.player.y)<200);
     // 木桩不会自己走过来，所以必须直接立在场地里，不能从屏幕外刷
     if(mix[i]==='zhuang'){ x=S.player.x+W*0.26; y=S.player.y-H*0.10; }
     S.enemies.push({
@@ -2488,13 +2728,45 @@ window.addEventListener('keydown',e=>{
    这样 dx/dy 才是真的资源：往哪放，决定了这一局接下来几秒你在守哪块地。 */
 
 /* ---------- 人：轨迹场 ---------- */
+/* 大招几何：把 data.js 的 ULT_GEO 解析成「这一发真正用的数字」。
+   reachW 型的（爪）跟着 REACH 走，字变长变短它一起变；
+   其余直接读表。判定和预告都从这里取，不再各写一份。 */
+function ultGeo(){
+  const g=ULT_GEO[S.zi.key]||ULT_GEO.sword;
+  const o={shape:g.shape, halfW:g.halfW||0, r:g.r||0, at:g.at||0,
+    n:g.n||0, spread:g.spread||0, d0:g.d0||0, step:g.step||0,
+    alt:g.alt||0, chain:g.chain||0, core:g.core||g.r||0,
+    endAt:g.endAt||0, endBoom:g.endBoom||0, endPull:g.endPull||0, pad:g.pad||0,
+    burst:g.burst||0, perTick:g.perTick||0, pull:g.pull||0, land:g.land||0,
+    reach:g.reach||0};
+  if(g.reachKey){
+    const r=REACH[g.reachKey];
+    o.reach=Math.max(g.reachMin||150, W*(r?r.b:0.56)*(g.reachMul||1));
+  }
+  return o;
+}
+/* 鬼的卦点落位：判定、地面预告、开招演出三处共用。
+   第 i 点：角度按 spread 在朝向两侧铺开；距离 d0 + ⌊i/2⌋·step + (i%2)·alt，
+   于是雷/咒是一路往前斜插的锯齿，风是 110/220 交替的两圈（step=0）。 */
+function ultNodeSpots(g,x,y,dx,dy){
+  const base=Math.atan2(dy,dx), out=[];
+  for(let i=0;i<g.n;i++){
+    const a=base+(i-(g.n-1)/2)*g.spread;
+    const d=g.d0+Math.floor(i/2)*g.step+(i%2)*g.alt;
+    out.push({x:clamp(x+Math.cos(a)*d,EDGE+8,MW-EDGE-8),
+              y:clamp(y+Math.sin(a)*d,EDGE+8,MH-EDGE-8), a:a, d:d});
+  }
+  return out;
+}
 function makeZone(kind,dx,dy){
-  const p=S.player, d=ZONE_DEF[kind];
-  const far=kind==='bow'?230:(kind==='cannon'?84:0);
+  const p=S.player, d=ZONE_DEF[kind], g=ultGeo();
+  const far=kind==='bow'?g.at:(kind==='cannon'?d.far:0);
   const tx=clamp(p.x+dx*far,EDGE+8,MW-EDGE-8), ty=clamp(p.y+dy*far,EDGE+8,MH-EDGE-8);
   S.zones.push({
     kind, x:p.x, y:p.y, dx, dy, tx, ty,
-    L:kind==='sword'?320:0,
+    L:kind==='sword'?g.reach:0,
+    R:g.r, halfW:g.halfW, pad:g.pad||0,
+    burst:g.burst||0, perTick:g.perTick||0, land:g.land||0,
     life:d.life, max:d.life, tick:d.tick, t:0, hex:S.se.hex,
     dmg:16*ziDmg()*S.se.dmgMul*d.pow
   });
@@ -2509,32 +2781,52 @@ function updateZones(dt){
     if(z.kind==='sword'){
       // 走廊按视觉宽度扫判定：普通剑气只有 ~23px，比 46px 的剑痕窄太多，
       // 站在痕里的敌人会白挨看。这里直接按走廊扫，并留一道刀痕做视觉。
-      const ex=clamp(z.x+z.dx*z.L,26,W-26), ey=clamp(z.y+z.dy*z.L,26,H-26);
+      const ex=clamp(z.x+z.dx*z.L,EDGE,MW-EDGE), ey=clamp(z.y+z.dy*z.L,EDGE,MH-EDGE);
       const pts=[{x:z.x,y:z.y},{x:ex,y:ey}];
-      sweepPts(pts,34,z.dmg,'sword');
+      sweepPts(pts,z.halfW||34,z.dmg,'sword');
       S.marks.push({pts,life:0.30,max:0.30,hex:z.hex,line:true,noDmg:true});
     }else if(z.kind==='bow'){
       // 箭雨主要往锁定的那只身上落，只有零头撒在圈里。
       // 以前三支全在 130 半径里随机撒，打单只怪时全靠运气，一次大招能差三四倍。
-      const lk=lockedEnemy();
-      for(let i=0;i<3;i++){
+      // 锁定目标必须在箭雨圈里：以前不管它在哪都优先照顾，
+      // 结果箭飞到圈外那只身上，「圈里」和「真落点」对不上。
+      const R=z.R||88, burst=z.burst||38;
+      // 箭头只许落在 land 以内：每支箭落地炸开 burst，
+      // land+burst 正好等于「画出来的圆 + 怪物半个身子」，
+      // 于是「真掉血的那一圈」和画在地上的圆一模一样——不多一分、不少一分。
+      const land=z.land||Math.max(16,R-burst);
+      const lk0=lockedEnemy();
+      const lk=(lk0 && Math.hypot(lk0.x-z.tx,lk0.y-z.ty)<R)?lk0:null;
+      const per=z.perTick||3;
+      for(let i=0;i<per;i++){
         let x,y;
         if(lk && i<2){
-          x=clamp(lk.x+rand(-26,26),26,W-26);
-          y=clamp(lk.y+rand(-26,26),26,H-26);
+          x=clamp(lk.x+rand(-26,26),EDGE,MW-EDGE);
+          y=clamp(lk.y+rand(-26,26),EDGE,MH-EDGE);
+          // 抖动之后仍然拉回落箭圈内：锁定那只可能就贴在圈沿上，
+          // 让它在外圈落箭，箭尾就炸到预告外面去了
+          const ddx=x-z.tx, ddy=y-z.ty, dd=Math.hypot(ddx,ddy);
+          if(dd>land){ x=z.tx+ddx/dd*land; y=z.ty+ddy/dd*land; }
         }else{
-          const a=rand(0,6.2832), rr=Math.sqrt(Math.random())*130;
-          x=clamp(z.tx+Math.cos(a)*rr,26,W-26);
-          y=clamp(z.ty+Math.sin(a)*rr,26,H-26);
+          // 低差异铺点：角度和半径必须用**两个互不相干**的无理数序列。
+          // 以前角度取 n×2.39996（＝黄金角的 0.382 圈），半径取 √(n×0.618 的小数)，
+          // 而 0.618 = 1−0.382——两者其实是同一条序列，反着走。
+          // 于是所有箭头都落在一条螺旋线上，圆里有些方向从头到尾一个箭头都没有，
+          // 这就是「圈里站着却打不到」的真正来源。现在换成黄金角 × √2。
+          z.n=(z.n||0)+1;
+          const a=((z.n*0.6180339887)%1)*6.2832;
+          const rr=Math.sqrt((z.n*0.4142135624)%1)*land;
+          x=clamp(z.tx+Math.cos(a)*rr,EDGE,MW-EDGE);
+          y=clamp(z.ty+Math.sin(a)*rr,EDGE,MH-EDGE);
         }
         S.marks.push({pts:[{x:x-9,y:y-46},{x,y}],life:2.2,max:2.2,hex:z.hex});
-        boom(x,y,38,z.dmg,z.hex);
+        boom(x,y,burst,z.dmg,z.hex);
       }
     }else if(z.kind==='array'){
       for(const e of S.enemies){
         if(e.dead) continue;
         const d=Math.hypot(e.x-z.x,e.y-z.y)||1;
-        if(d>175+e.r) continue;
+        if(d>(z.R||175)+e.r) continue;
         e.x+=(z.x-e.x)/d*42; e.y+=(z.y-e.y)/d*42;
         damage(e,z.dmg,'array');
       }
@@ -2553,8 +2845,8 @@ function drawZones(){
     ctx.save();
     ctx.lineCap='round'; ctx.lineJoin='round';
     if(z.kind==='sword'){
-      const ex=clamp(z.x+z.dx*z.L,26,W-26), ey=clamp(z.y+z.dy*z.L,26,H-26);
-      ctx.globalAlpha=0.10*k; ctx.strokeStyle=z.hex; ctx.lineWidth=46;
+      const ex=clamp(z.x+z.dx*z.L,EDGE,MW-EDGE), ey=clamp(z.y+z.dy*z.L,EDGE,MH-EDGE);
+      ctx.globalAlpha=0.10*k; ctx.strokeStyle=z.hex; ctx.lineWidth=(z.halfW||34)*2;
       ctx.beginPath(); ctx.moveTo(z.x,z.y); ctx.lineTo(ex,ey); ctx.stroke();
       ctx.globalAlpha=0.38*k; ctx.lineWidth=1.5; ctx.setLineDash([9,8]);
       ctx.beginPath(); ctx.moveTo(z.x,z.y); ctx.lineTo(ex,ey); ctx.stroke();
@@ -2565,10 +2857,10 @@ function drawZones(){
       ctx.fillText('剑 阵',(z.x+ex)/2,(z.y+ey)/2);
     }else if(z.kind==='bow'){
       ctx.globalAlpha=0.11*k; ctx.fillStyle=z.hex;
-      ctx.beginPath(); ctx.arc(z.tx,z.ty,130,0,6.2832); ctx.fill();
+      ctx.beginPath(); ctx.arc(z.tx,z.ty,(z.R||130)+(z.pad||0),0,6.2832); ctx.fill();
       ctx.globalAlpha=0.36*k; ctx.strokeStyle=z.hex; ctx.lineWidth=1.5;
       ctx.setLineDash([7,7]);
-      ctx.beginPath(); ctx.arc(z.tx,z.ty,130,0,6.2832); ctx.stroke();
+      ctx.beginPath(); ctx.arc(z.tx,z.ty,(z.R||130)+(z.pad||0),0,6.2832); ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha=0.7*k; ctx.fillStyle=INK;
       ctx.font='11px "Songti SC","STSong",serif';
@@ -2576,9 +2868,9 @@ function drawZones(){
       ctx.fillText('箭 雨',z.tx,z.ty);
     }else if(z.kind==='array'){
       ctx.globalAlpha=0.10*k; ctx.fillStyle=z.hex;
-      ctx.beginPath(); ctx.arc(z.x,z.y,175,0,6.2832); ctx.fill();
+      ctx.beginPath(); ctx.arc(z.x,z.y,z.R||175,0,6.2832); ctx.fill();
       ctx.globalAlpha=0.38*k; ctx.strokeStyle=z.hex; ctx.lineWidth=1.5;
-      for(const rr of [58,116,175]){
+      for(const rr of [(z.R||175)/3,(z.R||175)*2/3,(z.R||175)]){
         ctx.beginPath(); ctx.arc(z.x,z.y,rr,0,6.2832); ctx.stroke();
       }
       ctx.globalAlpha=0.7*k; ctx.fillStyle=INK;
@@ -2604,20 +2896,18 @@ function drawZones(){
 }
 
 /* ---------- 鬼：卦点网 ---------- */
+/* 落位来自 ultNodeSpots（和地面预告、开招演出同一份），
+   半径/连锁半径也来自 ULT_GEO，不再在这里写死 7/4/5、56/86/58、170。 */
 function makeMines(kind,dx,dy){
-  const p=S.player, base=Math.atan2(dy,dx);
-  const n=kind==='thunder'?7:(kind==='wind'?4:5);
+  const p=S.player, g=ultGeo();
   const glyph=kind==='thunder'?'雷':(kind==='wind'?'风':'咒');
-  const r=kind==='thunder'?56:(kind==='wind'?86:58);
   const life=kind==='wind'?5.0:7.0;
   const D=BALANCE.mine.dmg*ziDmg()*S.se.dmgMul;
-  for(let i=0;i<n;i++){
-    const a=base+(i-(n-1)/2)*0.30;
-    const dist=kind==='wind'?(110+(i%2)*110):(110+Math.floor(i/2)*92+(i%2)*46);
+  for(const s of ultNodeSpots(g,p.x,p.y,dx,dy)){
     S.mines.push({
-      kind, glyph, r, life, max:life, hex:S.se.hex,
-      x:clamp(p.x+Math.cos(a)*dist,EDGE+8,MW-EDGE-8),
-      y:clamp(p.y+Math.sin(a)*dist,EDGE+8,MH-EDGE-8),
+      kind, glyph, r:g.core||g.r, dmgR:g.r, life, max:life, hex:S.se.hex, chain:g.chain,
+      pullR:g.pull||0,
+      x:s.x, y:s.y,
       armed:0.18, delay:0, fired:false, force:false, tick:0.4, ph:rand(0,6.28),
       dmg:D*(BALANCE.ult.mine[kind]||1)
     });
@@ -2627,24 +2917,31 @@ function fireMine(m){
   if(m.fired) return;
   m.fired=true; m.life=Math.min(m.life,0.45);
   if(m.kind==='thunder'){
-    S.bolts.push({x:m.x,y:m.y,t:0.05,r:62,dmg:m.dmg,hex:m.hex,fired:false,fade:0});
+    S.bolts.push({x:m.x,y:m.y,t:0.05,r:(m.dmgR||62),dmg:m.dmg,hex:m.hex,fired:false,fade:0});
     boom(m.x,m.y,54,m.dmg*0.5,m.hex);
     SFX.thunder();
     // 连锁：让邻近还没炸的雷点排上队，一踩一串
     for(const o of S.mines){
       if(o===m||o.fired||o.kind!=='thunder') continue;
-      if(Math.hypot(o.x-m.x,o.y-m.y)<170){ o.force=true; o.delay=0.12+rand(0,0.08); }
+      if(Math.hypot(o.x-m.x,o.y-m.y)<(m.chain||170)){ o.force=true; o.delay=0.12+rand(0,0.08); }
     }
   }else if(m.kind==='hex'){
     for(const e of S.enemies){
       if(e.dead) continue;
-      if(Math.hypot(e.x-m.x,e.y-m.y)<m.r+e.r)
+      if(Math.hypot(e.x-m.x,e.y-m.y)<(m.dmgR||m.r)+e.r)
         e.curse={t:6,dmg:m.dmg*0.5,hex:m.hex,spread:2};
     }
     S.parts.push({x:m.x,y:m.y,ring:true,r:8,max:m.r,life:0.4,t:0,hex:m.hex});
   }else if(m.kind==='burst'){
     // 鬼技能的范围爆炸：每点炸一圈，并按招式给各自特色
     const act=m.act||'';
+    // 雷技能以前只炸不劈：伤害是有了，但天上什么都没落下来，
+    // 「雷」就退化成一圈圈红色爆炸。这里补一道真正的闪电——
+    // 伤害已经由下面的范围结算，所以这道雷只负责「劈」，silent 不掉血。
+    if(act.indexOf('strike')>=0){
+      S.bolts.push({x:m.x,y:m.y,t:0.02,r:m.r,hex:m.hex,fired:false,fade:0,silent:true});
+      SFX.thunderStrike();
+    }
     for(const e of S.enemies){
       if(e.dead) continue;
       const d=Math.hypot(e.x-m.x,e.y-m.y);
@@ -2671,18 +2968,24 @@ function updateMines(dt){
     if(m.armed>0) m.armed-=dt;
     if(m.delay>0){ m.delay-=dt; continue; }
     if(m.kind==='wind' && !m.fired){
-      for(const e of S.enemies){
-        if(e.dead) continue;
-        const d=Math.hypot(e.x-m.x,e.y-m.y)||1;
-        if(d>m.r*1.8) continue;
-        e.x+=(m.x-e.x)/d*44*dt; e.y+=(m.y-e.y)/d*44*dt;
-        e.slowT=Math.max(e.slowT||0,0.12);
-      }
+      // 先结算掉血、再吸人：顺序反过来的话，站在圈沿上的怪会被吸进 0.7px
+      // 才判定，于是「圈外那一点点」也掉血——探针里正好多出这么一格。
       m.tick-=dt;
       if(m.tick<=0){
         m.tick=0.4;
         for(const e of S.enemies)
-          if(!e.dead&&Math.hypot(e.x-m.x,e.y-m.y)<m.r*1.6) damage(e,m.dmg*0.5,'wind');
+          if(!e.dead&&Math.hypot(e.x-m.x,e.y-m.y)<(m.dmgR||m.r*1.6)+e.r) damage(e,m.dmg*0.5,'wind');
+      }
+      // 吸的范围（pullR）比掉血圈大一圈：只吸人不掉血，所以预告里不画。
+      // 掉血那一圈必须带上敌人的体积 e.r——少了这 8px，
+      // 站在圈沿上的怪「看着在圈里」却一点血都不掉，正是玩家说的「范围不符」。
+      const pullR=m.pullR||m.dmgR||m.r;
+      for(const e of S.enemies){
+        if(e.dead) continue;
+        const d=Math.hypot(e.x-m.x,e.y-m.y)||1;
+        if(d>pullR+e.r) continue;
+        e.x+=(m.x-e.x)/d*44*dt; e.y+=(m.y-e.y)/d*44*dt;
+        e.slowT=Math.max(e.slowT||0,0.12);
       }
       continue;
     }
@@ -2701,13 +3004,16 @@ function drawMines(){
     const pulse=0.5+0.5*Math.sin(S.t*5+m.ph);
     ctx.save();
     ctx.translate(m.x,m.y);
+    // 画的是「掉血半径」dmgR，不是「踩中半径」r：风眼这两个圈差了一大截，
+    // 画小的那个，玩家会以为自己站在圈外很安全。
+    const vr=m.dmgR||m.r;
     ctx.globalAlpha=(m.fired?0.10:(0.16+0.14*pulse))*k;
     ctx.strokeStyle=m.hex; ctx.lineWidth=1.5; ctx.setLineDash([4,5]);
-    ctx.beginPath(); ctx.arc(0,0,m.r,0,6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,vr,0,6.2832); ctx.stroke();
     ctx.setLineDash([]);
     if(!m.fired && m.kind==='thunder'){
       ctx.globalAlpha=0.5*k; ctx.strokeStyle=SEAL; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.arc(0,0,m.r+4,-Math.PI/2,
+      ctx.beginPath(); ctx.arc(0,0,vr+4,-Math.PI/2,
         -Math.PI/2+6.2832*(1-clamp(m.armed/0.18,0,1))); ctx.stroke();
     }
     ctx.globalAlpha=(m.fired?0.22:0.62)*k;
@@ -2727,7 +3033,8 @@ function startClawFlurry(dx,dy){
   const p=S.player, se=S.se, zi=S.zi;
   const m=Math.hypot(dx,dy)||1; dx/=m; dy/=m;
   const px=-dy, py=dx;
-  const reach=Math.max(150,W*(REACH.claw?REACH.claw.b:0.56)*1.15);
+  // 长度和带宽都来自 ULT_GEO：地面预告画的就是这条带子
+  const g=ultGeo(), reach=g.reach, spread=g.halfW*0.65;
   const segs=4, per=3;
   const waves=[];
   for(let seg=0;seg<segs;seg++){
@@ -2735,7 +3042,7 @@ function startClawFlurry(dx,dy){
     const d0=reach*t0, d1=reach*t1;
     const lines=[];
     for(let s=0;s<per;s++){
-      const off=(s-(per-1)/2)*13;
+      const off=(s-(per-1)/2)*spread;
       const bend=(seg%2?1:-1)*10;
       const a={x:p.x+dx*d0+px*off, y:p.y+dy*d0+py*off};
       const b={x:p.x+dx*(d0+d1)*0.5+px*(off+bend), y:p.y+dy*(d0+d1)*0.5+py*(off+bend)};
@@ -2745,7 +3052,11 @@ function startClawFlurry(dx,dy){
     waves.push({at:0.10+seg*0.13, fire:false, lines,
       dmg:16*ziDmg()*se.dmgMul*furyDmg()*(BALANCE.ult.flurry.base+seg*BALANCE.ult.flurry.step)});
   }
-  S.flurry={t:0, waves, done:false, hex:se.hex};
+  S.flurry={t:0, waves, done:false, hex:se.hex,
+    // 收尾裂帛的圆心：按 endAt 落在中轴上，跟地面预告画的那个圈同一个圆心。
+    // 以前取的是最后一道爪痕的中点——那条痕本身带着 ±10 的弯，
+    // 圆心就被带偏了 10px，「画在这里、炸在那里」。
+    ex:p.x+dx*reach*(g.endAt||0.875), ey:p.y+dy*reach*(g.endAt||0.875)};
 }
 function updateClawFlurry(dt){
   const F=S.flurry; if(!F) return;
@@ -2766,13 +3077,14 @@ function updateClawFlurry(dt){
   // 收尾：最后一段落定后，沿线再撕一次，把叠满的痕一次性引爆
   if(!F.done && F.t>0.10+4*0.13+0.20){
     F.done=true;
-    const zi=S.zi;
-    const last=F.waves[F.waves.length-1];
-    const mid=last.lines[1][1];
+    // 圆心来自 ULT_GEO.endAt 落在中轴上的那个点，不再从爪痕上取
+    const mid={x:F.ex,y:F.ey};
+    // 收尾的两个半径来自 ULT_GEO：地面预告会把这一圈一起画出来
+    const g=ultGeo(), eb=g.endPull||150;
     // 先聚：把末段一片的怪往裂口中心拽成一团，把「聚怪」做成大招的实感
     for(const e of S.enemies){
       if(e.dead) continue;
-      if(Math.hypot(e.x-mid.x,e.y-mid.y)>150+e.r) continue;
+      if(Math.hypot(e.x-mid.x,e.y-mid.y)>eb+e.r) continue;
       const a=Math.atan2(mid.y-e.y,mid.x-e.x), k=Math.max(0.25,e.knock===undefined?1:e.knock);
       e.x=clamp(e.x+Math.cos(a)*70*k,EDGE+4,MW-EDGE-4);
       e.y=clamp(e.y+Math.sin(a)*70*k,EDGE+4,MH-EDGE-4);
@@ -2782,9 +3094,9 @@ function updateClawFlurry(dt){
     // 后爆：聚成一团的一刀裂帛
     for(const e of S.enemies){
       if(e.dead) continue;
-      if(Math.hypot(e.x-mid.x,e.y-mid.y)<110+e.r) addClawStack(e,16*ziDmg()*furyDmg(),F.hex);
+      if(Math.hypot(e.x-mid.x,e.y-mid.y)<(g.endBoom||110)+e.r) addClawStack(e,16*ziDmg()*furyDmg(),F.hex);
     }
-    boom(mid.x,mid.y,110,16*ziDmg()*furyDmg()*1.2,F.hex);
+    boom(mid.x,mid.y,(g.endBoom||110),16*ziDmg()*furyDmg()*1.2,F.hex);
     S.shake=Math.max(S.shake,11); S.hitstop=Math.max(S.hitstop,0.08);
     SFX.thunder();
     S.flurry=null;
@@ -2793,9 +3105,9 @@ function updateClawFlurry(dt){
 /* 大招演出：逐段亮起的爪痕网 */
 function drawClawFlurry(){
   const F=S.flurry; if(!F) return;
-  // 真正的爪印由 layClawMark 生成、在 marks 里画成三趾兽爪。
+  // 真正的爪痕由 layClawMark 生成、在 marks 里画成一笔带锋的墨。
   // 这里只补"每一段挥出的瞬间"一道朱色弧光扫过，制造节奏感——绝不再画平行线，
-  // 否则爪痕会被盖成剑气。弧光是短促的、沿掌根外缘的半月形，与爪印同向。
+  // 否则爪痕会被盖成剑气。弧光是短促的、沿爪痕外缘的半月形，与爪痕同向。
   ctx.save();
   ctx.lineCap='round';
   for(const w of F.waves){
@@ -2832,13 +3144,16 @@ function startPounce(kind,dx,dy){
     const L=best?clamp(bd+70,170,520):350;
     tx=p.x+Math.cos(a)*L; ty=p.y+Math.sin(a)*L;
   }else{
-    const L=kind==='fang'?420:280;
+    // 牙/角的冲锋距离来自 ULT_GEO（预告画的就是这条冲撞带）
+    const L=ultGeo().reach;
     tx=p.x+dx*L; ty=p.y+dy*L;
   }
+  const g=ultGeo();
   S.pounce={
     kind, t:0, dur:kind==='fang'?0.36:0.30, delay:kind==='horn'?0.24:0,
     x0:p.x, y0:p.y, px:p.x, py:p.y,
-    x1:clamp(tx,34,W-34), y1:clamp(ty,34,H-34),
+    x1:clamp(tx,EDGE,MW-EDGE), y1:clamp(ty,EDGE,MH-EDGE),
+    halfW:g.halfW||120, endBoom:g.endBoom||120,
     grabbed:[], done:false, hex:S.se.hex,
     dmg:16*ziDmg()*S.se.dmgMul*furyDmg()*(BALANCE.ult.pounce[kind]||2)
   };
@@ -2849,13 +3164,22 @@ function updatePounce(dt){
   Q.t+=dt;
   const k=clamp(Q.t/Q.dur,0,1);
   const ex=lerp(Q.x0,Q.x1,k), ey=lerp(Q.y0,Q.y1,k);
-  const mvx=ex-Q.px, mvy=ey-Q.py; Q.px=ex; Q.py=ey;
+  const mvx=ex-Q.px, mvy=ey-Q.py;
+  // 抓取要在「旧位置」和「新位置」各扫一次。
+  // 只扫新位置的话，第一次抓取发生在已经冲出去 19px 之后，
+  // 起点那个半圆就漏了——贴着背的怪「看着在带子里」却抓不到。
+  // 两次采样间距减半，扫过的区域正好等于地面画的那条带子。
+  const grabAt=function(gx,gy){
+    for(const e of S.enemies){
+      if(e.dead||Q.grabbed.indexOf(e.id)>=0) continue;
+      if(Math.hypot(e.x-gx,e.y-gy)<(Q.halfW||120)+e.r) Q.grabbed.push(e.id);
+    }
+  };
+  grabAt(Q.px,Q.py);
+  Q.px=ex; Q.py=ey;
   S.player.x=ex; S.player.y=ey;
   S.invuln=Math.max(S.invuln,0.10);
-  for(const e of S.enemies){
-    if(e.dead||Q.grabbed.indexOf(e.id)>=0) continue;
-    if(Math.hypot(e.x-ex,e.y-ey)<120+e.r) Q.grabbed.push(e.id);
-  }
+  grabAt(ex,ey);
   // 被叼住的人跟着身体走，终点一刀才算账
   for(const id of Q.grabbed){
     for(const e of S.enemies){
@@ -2877,7 +3201,7 @@ function updatePounce(dt){
       }
     }
   }
-  boom(ex,ey,Q.kind==='horn'?190:120,D*0.6,Q.hex);
+  boom(ex,ey,Q.endBoom||120,D*0.6,Q.hex);
   if(Q.kind==='fang') S.hp=Math.min(S.maxHp,S.hp+Math.round(S.maxHp*0.08));
   S.invuln=Math.max(S.invuln,0.5);
   S.shake=Math.max(S.shake,10);
@@ -3045,7 +3369,8 @@ function castUltDir(dx,dy){
   S.ultShow={
     t:0, dur:1.48, kind:S.zi.key, glyph:S.zi.name, name:U.name, burstAt:U.burstAt||0.42, zoom:U.zoom||1.12,
     x0:S.player.x, y0:S.player.y, dir:{x:dx,y:dy}, hex:S.se.hex,
-    range:ULT_RANGE[S.zi.key]||ULT_RANGE.sword,
+    // 这一发的真实几何：地面预告和开招演出都从这里取，不另写一份
+    geo:ultGeo(),
     burst:false,
     shards:(function(){
       const out=[], n=S.zi.key==='sword'?34:24;
@@ -3117,10 +3442,14 @@ function guiSpots(shape,big){
   if(line){
     const L=Math.max(150,W*cfg.span);
     const rows=cfg.rows||1;
+    // 落点数由「半径 × 重叠率」反推：间距 = 直径 ×(1-overlap)，
+    // 这样每个雷圈的判定范围都会压住下一个，整条线连续覆盖、不留缝。
+    const step=Math.max(24,cfg.radius*2*(1-(cfg.overlap===undefined?0.18:cfg.overlap)));
+    const n=Math.max(2,Math.round(L/step));
     for(let r=0;r<rows;r++){
       const off=rows===1?0:(r-(rows-1)/2)*W*cfg.gap;
-      for(let i=1;i<=cfg.n;i++){
-        const d=L*i/cfg.n;
+      for(let i=1;i<=n;i++){
+        const d=L*i/n;
         spots.push({x:p.x+f.x*d+nx*off, y:p.y+f.y*d+ny*off});
       }
     }
@@ -3209,7 +3538,7 @@ function beastClawBurst(pts,dmg,big){
   const n=big?4:3;
   const f=S.player.face, px=-f.y, py=f.x;
   for(let i=0;i<n;i++){
-    // 每道痕往侧面挪一点，爪印才铺得开，不然三道痕叠在同一条线上
+    // 每道痕往侧面挪一点，三道才分得开，不然会叠在同一条线上
     const off=(i-(n-1)/2)*22;
     const q=pts.map(pt=>({x:pt.x+px*off,y:pt.y+py*off}));
     layClawMark(q,dmg*0.55,S.se.hex,1.2,3.4,i%2?'rake':'cross');
@@ -3354,7 +3683,8 @@ function castSkill(slot){
   else pts=templatePts(S.style,ux,uy,Math.max(120,W*0.52),shiAmp(S.style,Math.max(120,W*0.52)));
 
   // 鬼：法师玩法——技能靠布点连爆，普攻只负责回墨
-  const dmg=16*ziDmg()*se.dmgMul*furyDmg()*mul;
+  const lm=linkMul();                      // 换字连携：窗口内第一次技能吃加成
+  const dmg=16*ziDmg()*se.dmgMul*furyDmg()*mul*lm;
   const act=sk.act;
 
   // —— 人：循迹发射系 ——
@@ -3443,7 +3773,20 @@ function castSkill(slot){
   SFX.swing(zi.mode);
   S.shake=Math.max(S.shake,big?6:4);
   noiseBurst(0.12,big?1800:1300,260,0.06);
+  // 连携结算：加成已经算进这一发的伤害里，窗口立刻关掉；
+  // 再免费补一记「新字的起手」（该字普攻第一段），换字才算真的接上了。
+  if(lm>1){
+    S.link=null;
+    if(LINK.open) fire(S.style,1,false);
+    flashHint('连携 · '+zi.name+'　起手');
+    S.shake=Math.max(S.shake,7);
+    tone(880,0.10,0.05,'triangle');
+  }
   return true;
+}
+/* 换字连携的倍率出口：没有窗口就返回 1，调用方不用自己判空 */
+function linkMul(){
+  return (S.link && S.link.t>0) ? LINK.mul : 1;
 }
 function aySafe(v){ return Math.abs(v)>0.001?v:1; }
 /* 沿给定轨迹位移一小段（兽技能的位移部分） */
@@ -3624,10 +3967,13 @@ function update(dt){
   updateInstinct(dt);   // 职业本能：部首附体自动出手，和四式主动攻击并行的另一半技能组
   if(S.tut) updateTut(dt);
   if(S.ultCool>0) S.ultCool=Math.max(0,S.ultCool-dt);
-  // 鬼：部首在吸你的血。一直不杀人就撑不住
+  // 鬼：部首在吸你的血。一直不杀人就撑不住。
+  // 只在**真的在打**的时候扣：奖励界面本来就不走 update，这里再挡掉「波间空档」
+  // 和清完场还没刷下一波的那段——以前那几秒也在扣，玩家只会觉得莫名其妙掉血。
   if(S.job && S.job.key==='gui' && S.job.drain>0){
     const n=radCount();
-    if(n>0){
+    const live=S.enemies.some(e=>!e.dead);
+    if(n>0 && live){
       S.hp-=S.job.drain*n*dt;
       if(S.hp<=0){ S.hp=0; finish(false); return; }
     }
@@ -3688,6 +4034,7 @@ function update(dt){
     }
   }
   if(S.switchCool>0) S.switchCool-=dt;
+  if(S.link){ S.link.t-=dt; if(S.link.t<=0) S.link=null; }
   if(S.morph>0) S.morph=Math.max(0,S.morph-dt*4);
   if(S.hintT>0) S.hintT-=dt;
   if(S.shake>0) S.shake=Math.max(0,S.shake-dt*42);
@@ -3761,6 +4108,9 @@ function update(dt){
   // 每帧都把人摁在场地内。场地比屏幕大，越界了镜头也就看不到人了。
   p.x=clamp(p.x,EDGE+4,MW-EDGE-4);
   p.y=clamp(p.y,EDGE+4,MH-EDGE-4);
+  // 山石：人在石头里就顶出去。放在钳制之后、敌人之前，
+  // 这一帧所有绘制和判定用的都是「已经不会嵌在石头里」的坐标。
+  resolveRocks(p,p.r);
   for(const e of S.enemies){
     if(e.dead) continue;
     e.ph+=dt*1.6;
@@ -3896,20 +4246,26 @@ function update(dt){
       e.y=p.y+(e.y-p.y)/dp*minP;
     }
     e.x=clamp(e.x,EDGE-40,MW-EDGE+40); e.y=clamp(e.y,EDGE-40,MH-EDGE+40);
+    // 山石也挡怪：不挡的话怪会从石头里直接飘出来打你，地形只挡玩家就成了纯惩罚
+    if(e.type!=='zhuang') resolveRocks(e,e.r);
   }
   // 已经在画面里的敌人，不许被击退挤出「打得到」的范围。
   // 出界的怪会变成永远清不掉的一波 —— 药尤其明显。
   {
-    const fx=Math.max(80,ctrlRect().x-8);
+    /* 这里以前写的是 const fx=Math.max(80,ctrlRect().x-8)，然后拿它当世界坐标夹敌人。
+       ctrlRect() 给的是**屏幕**坐标（右侧按钮那一列），世界坐标里人站在 MW*0.5 附近，
+       于是所有敌人被钉在 x=fx 这条线左边——离玩家两百多像素，永远走不过来。
+       手感上就是「怪很慢、还找不到」：它们不是慢，是根本到不了。
+       现在只夹场地边界（MW/MH），跟其它所有世界坐标一致。 */
     for(const e of S.enemies){
       if(e.dead) continue;
       const off=(e.x<EDGE||e.x>MW-EDGE||e.y<EDGE||e.y>MH-EDGE);
       e.offT=off?((e.offT||0)+dt):0;
       if(e.offT>1.2){
         // 出界太久就拽回来：跑出去的药会变成永远清不掉的一只，一波就卡死
-        e.x=clamp(e.x,EDGE+2,Math.min(fx,MW-EDGE-2)); e.y=clamp(e.y,EDGE+2,MH-EDGE-2); e.offT=0;
+        e.x=clamp(e.x,EDGE+2,MW-EDGE-2); e.y=clamp(e.y,EDGE+2,MH-EDGE-2); e.offT=0;
       }else if(e.x>EDGE-8 && e.x<MW-EDGE+8){
-        e.x=clamp(e.x,EDGE-8,Math.min(fx,MW-EDGE-2));
+        e.x=clamp(e.x,EDGE-8,MW-EDGE-2);
       }
       if(e.y>EDGE-8 && e.y<MH-EDGE+8) e.y=clamp(e.y,EDGE,MH-EDGE);
     }
@@ -3927,12 +4283,15 @@ function update(dt){
     if(b.t>0){ b.t-=dt; continue; }
     if(!b.fired){
       b.fired=true;
-      boom(b.x,b.y,b.r,b.dmg,b.hex);
+      boom(b.x,b.y,b.r,b.dmg,b.hex,b.silent);
       SFX.thunderStrike();
+      // 雷劈下来要「晃一下、白一下」——只有折线没有这两下，看着像画上去的。
+      S.shake=Math.max(S.shake,BOLT_FX.shake);
+      S.flash=Math.max(S.flash,BOLT_FX.flash);
     }
     b.fade+=dt;
   }
-  if(S.bolts.length) S.bolts=S.bolts.filter(b=>!b.fired||b.fade<0.34);
+  if(S.bolts.length) S.bolts=S.bolts.filter(b=>!b.fired||b.fade<BOLT_FX.life);
 
   // 风：风廊持续把圈里的敌人往下游推；鬼的「点」是向外炸一圈
   for(const g of S.gusts){
@@ -4711,7 +5070,7 @@ function reset(){
   S.t=0; S.maxInk=100; S.hp=S.maxHp; S.invuln=0; S.ink=100; S.inkPulse=0;
   S.kills=0; S.wave=wv.from-1; S.waveFrom=wv.from; S.maxWave=wv.to; S.waveGap=1.2;
   S.chain=0; S.chainT=0; S.bestChain=0;
-  S.fury=0; S.furyOn=0; S.furyPop=0; S.bcombo=0; S.bcomboT=0;
+  S.fury=0; S.furyOn=0; S.furyPop=0; S.bcombo=0; S.bcomboT=0; S.link=null;
   S.runT=0; S.hits=0; S.grade='C';
   S.enemies=[]; S.attacks=[]; S.walls=[]; S.trails=[]; S.rings=[]; S.shots=[]; S.bolts=[];
   S.gusts=[]; S.arrays=[]; S.telegraphs=[]; S.shells=[]; S.radRings=[];
@@ -4737,6 +5096,8 @@ function reset(){
     : null;
   S.player.x=MW*0.5; S.player.y=MH*0.5;
   S.player.face={x:1,y:0};
+  // 每关重新摆一次山石：场地布局跟着关卡变，不会每关都是同一张图
+  buildRocks();
 }
 
 /* 开局先拾一个部首：第一次就教会玩家"部首是局内长出来的" */
